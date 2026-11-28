@@ -38,6 +38,9 @@ router.post('/students/:id/delete', adminAuth, adminController.deleteStudent);
 router.post('/students/:id/edit', adminAuth, adminController.updateStudent);
 router.post('/students/:id/resend-email', adminAuth, adminController.resendEmail);
 router.get('/emails', adminAuth, adminController.getEmailLogs);
+router.get('/emails/verify', adminAuth, adminController.verifySmtp);
+router.post('/emails/test', adminAuth, adminController.sendTestEmailAdmin);
+router.post('/emails/send-expiry-reminders', adminAuth, adminController.triggerExpiryReminders);
 router.post('/emails/:id/retry', adminAuth, adminController.retryEmail);
 router.get('/profile', adminAuth, adminController.getProfile);
 

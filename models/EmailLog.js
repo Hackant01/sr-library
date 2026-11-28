@@ -25,12 +25,12 @@ const emailLogSchema = new mongoose.Schema(
     },
     emailType: {
       type: String,
-      enum: ['welcome', 'payment_confirmation', 'rejection', 'custom'],
+      enum: ['welcome', 'payment_confirmation', 'rejection', 'expiry_reminder', 'custom'],
       required: true,
     },
     triggerEvent: {
       type: String,
-      enum: ['registration', 'online_payment', 'cash_verified', 'admin_resend', 'admin_manual', 'retry'],
+      enum: ['registration', 'online_payment', 'cash_verified', 'admin_resend', 'admin_manual', 'admin_test', 'expiry_scheduler', 'retry'],
       required: true,
     },
     subject: {

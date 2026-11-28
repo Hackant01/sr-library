@@ -13,7 +13,10 @@ const {
   sendRejectionEmail,
   retryEmailLog,
   isEmailConfigured,
+  verifyEmailConnection,
+  sendTestEmail,
 } = require('../services/emailService');
+const { runPlanExpiryReminders } = require('../services/reminderService');
 
 // ─── Admin Login ────────────────────────────────────────────────────────────
 const getLogin = (req, res) => {
@@ -702,7 +705,7 @@ const resendEmail = async (req, res) => {
       return res.status(503).json({
         success: false,
         notConfigured: true,
-        message: 'SMTP email service is not configured in .env (EMAIL_USER / EMAIL_PASSWORD). Please configure valid credentials to send real emails.',
+        message: emailResult.message || 'SMTP email service is not configured (SMTP_USER / SMTP_PASS or EMAIL_USER / EMAIL_PASSWORD).',
       });
     }
 
@@ -849,10 +852,12 @@ const updateStudent = async (req, res) => {
 };
 
 // ─── Email Notifications Monitoring & Logs ──────────────────────────────────
+const escapeRegex = (str) => String(str || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 const getEmailLogs = async (req, res) => {
   try {
-    const page = parseInt(req.query.page) || 1;
-    const limit = parseInt(req.query.limit) || 20;
+    const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+    const limit = parseInt(req.query.limit, 10) || 20;
     const skip = (page - 1) * limit;
     const search = (req.query.search || '').trim();
     const status = req.query.status || '';
@@ -862,20 +867,35 @@ const getEmailLogs = async (req, res) => {
     if (status) query.status = status;
     if (emailType) query.emailType = emailType;
     if (search) {
+      const rx = new RegExp(escapeRegex(search), 'i');
       query.$or = [
-        { recipientEmail: { $regex: search, $options: 'i' } },
-        { recipientName: { $regex: search, $options: 'i' } },
-        { studentId: { $regex: search, $options: 'i' } },
+        { recipientEmail: rx },
+        { recipientName: rx },
+        { studentId: rx },
+        { subject: rx },
       ];
     }
 
-    const [logs, total, totalAccepted, totalFailed, totalSending, totalQueued] = await Promise.all([
+    const [
+      logs,
+      total,
+      totalEmails,
+      totalAccepted,
+      totalFailed,
+      totalSending,
+      totalQueued,
+      pendingCashPayments,
+      smtpStatus,
+    ] = await Promise.all([
       EmailLog.find(query).sort({ createdAt: -1 }).skip(skip).limit(limit).populate('student', 'fullName studentId email mobile'),
       EmailLog.countDocuments(query),
+      EmailLog.countDocuments(),
       EmailLog.countDocuments({ status: 'accepted' }),
       EmailLog.countDocuments({ status: 'failed' }),
       EmailLog.countDocuments({ status: 'sending' }),
       EmailLog.countDocuments({ status: 'queued' }),
+      Student.countDocuments({ paymentMethod: 'cash', paymentStatus: 'pending', isDeleted: { $ne: true } }),
+      verifyEmailConnection(),
     ]);
 
     const totalPages = Math.ceil(total / limit);
@@ -891,14 +911,16 @@ const getEmailLogs = async (req, res) => {
       search,
       status,
       emailType,
+      pendingCount: pendingCashPayments,
       stats: {
-        totalEmails: await EmailLog.countDocuments(),
+        totalEmails,
         totalAccepted,
         totalFailed,
         totalSending,
         totalQueued,
       },
-      isConfigured: isEmailConfigured(),
+      smtpStatus,
+      isConfigured: smtpStatus.verified,
       libraryName: process.env.LIBRARY_NAME || 'SR Library',
     });
   } catch (err) {
@@ -907,12 +929,63 @@ const getEmailLogs = async (req, res) => {
   }
 };
 
+// ─── Verify SMTP Connection (Live transporter.verify()) ─────────────────────
+const verifySmtp = async (req, res) => {
+  try {
+    const status = await verifyEmailConnection();
+    res.json({
+      success: status.verified,
+      status,
+      message: status.message,
+    });
+  } catch (err) {
+    res.status(500).json({
+      success: false,
+      message: 'Failed to verify SMTP connection: ' + err.message,
+    });
+  }
+};
+
+// ─── Send Test Email (Admin) ─────────────────────────────────────────────────
+const sendTestEmailAdmin = async (req, res) => {
+  try {
+    const rawRecipient = (req.body?.recipientEmail || '').trim();
+    if (rawRecipient && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawRecipient)) {
+      return res.status(400).json({ success: false, message: 'Please enter a valid recipient email address.' });
+    }
+
+    const result = await sendTestEmail(rawRecipient || undefined);
+    const statusCode = result.success ? 200 : (result.notConfigured ? 503 : 500);
+    res.status(statusCode).json(result);
+  } catch (err) {
+    console.error('Send test email error:', err);
+    res.status(500).json({ success: false, message: 'Server error sending test email: ' + err.message });
+  }
+};
+
+// ─── Trigger Plan Expiry Reminders Manually ──────────────────────────────────
+const triggerExpiryReminders = async (req, res) => {
+  try {
+    const summary = await runPlanExpiryReminders();
+    res.json({
+      success: true,
+      summary,
+      message: `Checked ${summary.checked} active booking(s): ${summary.due} due within 3 days, ${summary.sent} sent, ${summary.skipped} already notified, ${summary.failed} failed.`,
+    });
+  } catch (err) {
+    console.error('Trigger expiry reminders error:', err);
+    res.status(500).json({ success: false, message: 'Failed to run expiry reminders: ' + err.message });
+  }
+};
+
 // ─── Retry Email Sending ──────────────────────────────────────────────────────
 const retryEmail = async (req, res) => {
   try {
     const logId = req.params.id;
     const result = await retryEmailLog(logId);
-    res.json(result);
+    const updatedLog = await EmailLog.findById(logId).lean();
+    const statusCode = result.success ? 200 : (result.notConfigured ? 503 : 200);
+    res.status(statusCode).json({ ...result, log: updatedLog });
   } catch (err) {
     console.error('Retry email error:', err);
     res.status(500).json({ success: false, message: 'Server error retrying email: ' + err.message });
@@ -1181,6 +1254,9 @@ module.exports = {
   updateStudent,
   getStudentJson,
   getEmailLogs,
+  verifySmtp,
+  sendTestEmailAdmin,
+  triggerExpiryReminders,
   retryEmail,
   getSeats,
   updateSeatStatus,

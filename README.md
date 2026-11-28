@@ -133,15 +133,27 @@ library-management-system/
    MONGODB_URI=mongodb://localhost:27017/library_management
    JWT_SECRET=your_jwt_secret_key
    SESSION_SECRET=your_session_secret
-   EMAIL_HOST=smtp.gmail.com
-   EMAIL_PORT=587
-   EMAIL_USER=your_email@gmail.com
-   EMAIL_PASSWORD=your_gmail_app_password
+
+   # SMTP Email Configuration (preferred)
+   SMTP_HOST=smtp.gmail.com
+   SMTP_PORT=587
+   SMTP_USER=your_email@gmail.com
+   SMTP_PASS=your_16_char_gmail_app_password
+   SMTP_FROM="SR Library Management <your_email@gmail.com>"
+
    RAZORPAY_KEY_ID=your_razorpay_key_id
    RAZORPAY_KEY_SECRET=your_razorpay_key_secret
    BASE_URL=http://localhost:5000
    LIBRARY_NAME=SR Library
    ```
+   *(Legacy aliases `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_USER`, `EMAIL_PASSWORD`, `EMAIL_FROM`, `EMAIL_FROM_NAME` are also supported as fallbacks.)*
+
+### Gmail App Password Setup (Required for SMTP)
+Google blocks regular account passwords for SMTP. To send live emails via Gmail:
+1. Open your Google Account settings: **Manage your Google Account → Security**.
+2. Enable **2-Step Verification** (App Passwords are unavailable without 2FA).
+3. Go to **App Passwords** (`https://myaccount.google.com/apppasswords`), create a new app password (e.g., named `SR Library`), and copy the 16-character password.
+4. Paste it into `.env` (or your hosting provider's environment variables) as `SMTP_PASS` (spaces are automatically stripped), restart the server, and click **Verify SMTP** / **Send Test Email** in **Admin → Email Notifications**.
 
 4. **Seed Super Admin Account**:
    ```bash

@@ -43,46 +43,151 @@
       color: #166534;
       border: 1px solid #bbf7d0;
     }
+    .type-badge-expiry {
+      background: #fffbeb;
+      color: #b45309;
+      border: 1px solid #fde68a;
+    }
     .type-badge-other {
       background: #f8fafc;
       color: #475569;
       border: 1px solid #e2e8f0;
     }
+    .email-log-table {
+      width: 100%;
+      min-width: 980px;
+      table-layout: fixed;
+    }
+    .email-log-table th,
+    .email-log-table td {
+      padding: 12px 14px;
+      vertical-align: middle;
+    }
+    .email-error-preview {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      color: #b91c1c;
+    }
+    .email-error-text {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      max-width: 190px;
+      display: inline-block;
+    }
+    .error-detail-row td {
+      background: #fef2f2 !important;
+      border-bottom: 1px solid #fecaca !important;
+      padding: 12px 18px !important;
+    }
+    .error-detail-box {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 12.5px;
+      color: #991b1b;
+      white-space: pre-wrap;
+      word-break: break-word;
+      line-height: 1.5;
+    }
+    .smtp-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 12px;
+      border-radius: 9999px;
+      font-size: 12.5px;
+      font-weight: 700;
+    }
+    .smtp-pill-ok {
+      background: #dcfce7;
+      color: #15803d;
+      border: 1px solid #bbf7d0;
+    }
+    .smtp-pill-fail {
+      background: #fee2e2;
+      color: #b91c1c;
+      border: 1px solid #fecaca;
+    }
+    .smtp-pill-warn {
+      background: #fef3c7;
+      color: #b45309;
+      border: 1px solid #fde68a;
+    }
   </style>
 </head>
 <body>
 <div class="admin-wrapper">
-  <%- include('./partials/sidebar', { currentPage: 'emails' }) %>
+  <%- include('./partials/sidebar', { currentPage: 'emails', pendingCount: typeof pendingCount !== 'undefined' ? pendingCount : 0 }) %>
 
   <div class="admin-main">
     <!-- Topbar -->
     <div class="admin-topbar">
       <button class="admin-sidebar-toggle" onclick="toggleSidebar()" aria-label="Toggle Navigation"><i class="fa-solid fa-bars"></i></button>
       <div class="admin-topbar-title">Email Notifications &amp; Delivery Monitoring</div>
-      <div style="font-size:13px;color:var(--text-muted);">
-        <i class="fa-solid fa-server"></i> Provider Status: 
-        <% if (isConfigured) { %>
-          <span style="color:#15803d;font-weight:700;"><i class="fa-solid fa-circle-check"></i> SMTP Configured</span>
-        <% } else { %>
-          <span style="color:#b45309;font-weight:700;"><i class="fa-solid fa-triangle-exclamation"></i> SMTP Not Set</span>
-        <% } %>
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+        <span id="smtpStatusBadge" class="smtp-pill <%= smtpStatus.verified ? 'smtp-pill-ok' : (smtpStatus.configured ? 'smtp-pill-fail' : 'smtp-pill-warn') %>" title="<%= smtpStatus.message %>">
+          <% if (smtpStatus.verified) { %>
+            <i class="fa-solid fa-circle-check"></i> SMTP Verified (<%= smtpStatus.host %>:<%= smtpStatus.port %>)
+          <% } else if (smtpStatus.configured) { %>
+            <i class="fa-solid fa-circle-xmark"></i> SMTP Connection Failed
+          <% } else { %>
+            <i class="fa-solid fa-triangle-exclamation"></i> SMTP Not Configured
+          <% } %>
+        </span>
+        <button type="button" id="verifySmtpBtn" class="btn btn-ghost btn-sm" onclick="verifySmtpConnection(this)" title="Run live transporter.verify() check">
+          <i class="fa-solid fa-plug-circle-check"></i> Verify SMTP
+        </button>
       </div>
     </div>
 
     <!-- Content -->
     <div class="admin-content">
 
-      <!-- SMTP Notice Banner if not configured -->
-      <% if (!isConfigured) { %>
-      <div style="background:#fffbeb;border:1px solid #fef3c7;border-left:4px solid #f59e0b;border-radius:10px;padding:16px 20px;margin-bottom:20px;display:flex;align-items:flex-start;gap:14px;">
-        <span style="font-size:24px;color:#d97706;line-height:1;"><i class="fa-solid fa-circle-exclamation"></i></span>
-        <div style="font-size:13.5px;color:#92400e;line-height:1.5;">
-          <strong>SMTP credentials are not configured in .env</strong> (currently set to placeholders <code>EMAIL_USER</code> / <code>EMAIL_PASSWORD</code>).
-          <br/>
-          All automatic emails are safely recorded in this log with exact timestamps, Student IDs, and attempt counts. To enable live inbox delivery, set up a Google Gmail App Password in <code>.env</code> and use the <strong>Retry</strong> buttons below.
+      <!-- Real-time SMTP Status Banner when not verified -->
+      <div id="smtpBanner" style="display:<%= smtpStatus.verified ? 'none' : 'flex' %>;background:<%= smtpStatus.configured ? '#fef2f2' : '#fffbeb' %>;border:1px solid <%= smtpStatus.configured ? '#fecaca' : '#fde68a' %>;border-left:4px solid <%= smtpStatus.configured ? '#dc2626' : '#f59e0b' %>;border-radius:10px;padding:16px 20px;margin-bottom:20px;align-items:flex-start;gap:14px;">
+        <span style="font-size:22px;color:<%= smtpStatus.configured ? '#dc2626' : '#d97706' %>;line-height:1;margin-top:2px;">
+          <i class="fa-solid <%= smtpStatus.configured ? 'fa-circle-xmark' : 'fa-triangle-exclamation' %>"></i>
+        </span>
+        <div style="font-size:13.5px;color:<%= smtpStatus.configured ? '#991b1b' : '#92400e' %>;line-height:1.55;">
+          <strong id="smtpBannerTitle"><%= smtpStatus.configured ? 'SMTP Verification Failed (transporter.verify())' : 'SMTP Credentials Not Configured' %></strong>
+          <div id="smtpBannerMsg" style="margin-top:4px;word-break:break-word;"><%= smtpStatus.message %></div>
+          <div style="margin-top:6px;font-size:12.5px;opacity:0.9;">
+            Set <code>SMTP_HOST</code>, <code>SMTP_PORT</code>, <code>SMTP_USER</code>, <code>SMTP_PASS</code> (16-char Gmail App Password), and <code>SMTP_FROM</code> in <code>.env</code> or your hosting environment variables, then restart the server and click <strong>Verify SMTP</strong>.
+          </div>
         </div>
       </div>
-      <% } %>
+
+      <!-- Send Test Email & Expiry Reminder Action Bar -->
+      <div class="card" style="padding:18px 20px;margin-bottom:22px;border:1px solid #bfdbfe;background:linear-gradient(135deg,#ffffff 0%,#f8faff 100%);">
+        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:16px;">
+          <div>
+            <div style="font-size:15px;font-weight:700;color:var(--primary);display:flex;align-items:center;gap:8px;">
+              <i class="fa-solid fa-paper-plane"></i> SMTP Diagnostics &amp; Test Dispatch
+            </div>
+            <div style="font-size:12.5px;color:var(--text-muted);margin-top:3px;">
+              Send a live test email through <strong><%= smtpStatus.host %>:<%= smtpStatus.port %></strong> or trigger the 3-day plan expiry reminder check.
+            </div>
+          </div>
+
+          <form id="sendTestEmailForm" onsubmit="handleSendTestEmail(event)" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;flex:1;justify-content:flex-end;min-width:260px;">
+            <input
+              type="email"
+              id="testEmailRecipient"
+              class="form-control"
+              placeholder="Recipient email (defaults to SMTP user)"
+              value="<%= smtpStatus.user || (admin && admin.email) || '' %>"
+              style="max-width:290px;padding:9px 12px;font-size:13.5px;"
+            />
+            <button type="submit" id="sendTestEmailBtn" class="btn btn-primary btn-sm" style="padding:10px 16px;">
+              <i class="fa-solid fa-paper-plane"></i> Send Test Email
+            </button>
+            <button type="button" id="runRemindersBtn" class="btn btn-ghost btn-sm" onclick="triggerExpiryReminders(this)" style="padding:10px 14px;" title="Check and send 3-day plan expiry reminders">
+              <i class="fa-solid fa-bell"></i> Run Expiry Reminders
+            </button>
+          </form>
+        </div>
+      </div>
 
       <!-- Metric Stats Cards -->
       <div class="admin-stats-grid" style="grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));gap:16px;margin-bottom:22px;">
@@ -91,7 +196,7 @@
           <div class="stat-info">
             <div class="stat-value" style="color:#1d4ed8;"><%= stats.totalEmails %></div>
             <div class="stat-label">Total Email Events</div>
-            <div class="stat-change" style="color:#2563eb;">All automatic &amp; resend triggers</div>
+            <div class="stat-change" style="color:#2563eb;">All automatic &amp; manual dispatches</div>
           </div>
         </div>
 
@@ -108,8 +213,8 @@
           <div class="stat-icon"><i class="fa-solid fa-circle-xmark" style="color:#dc2626;"></i></div>
           <div class="stat-info">
             <div class="stat-value" style="color:#b91c1c;"><%= stats.totalFailed %></div>
-            <div class="stat-label">Failed / Need Config</div>
-            <div class="stat-change" style="color:#dc2626;">Logged for retry</div>
+            <div class="stat-label">Failed</div>
+            <div class="stat-change" style="color:#dc2626;">Ready to retry</div>
           </div>
         </div>
 
@@ -117,8 +222,8 @@
           <div class="stat-icon"><i class="fa-solid fa-clock-rotate-left" style="color:#f59e0b;"></i></div>
           <div class="stat-info">
             <div class="stat-value" style="color:#b45309;"><%= stats.totalSending + stats.totalQueued %></div>
-            <div class="stat-label">Queued / In Flight</div>
-            <div class="stat-change" style="color:#f59e0b;">Processing pipeline</div>
+            <div class="stat-label">Queued / Sending</div>
+            <div class="stat-change" style="color:#f59e0b;">In flight</div>
           </div>
         </div>
       </div>
@@ -127,70 +232,72 @@
       <div class="card" style="padding:16px 20px;margin-bottom:20px;">
         <form method="GET" action="/admin/emails" style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;">
           <div style="flex:1;min-width:220px;">
-            <input 
-              type="text" 
-              name="search" 
-              class="form-control" 
-              placeholder="Search by Student ID, name, or email..." 
+            <input
+              type="text"
+              name="search"
+              class="form-control"
+              placeholder="Search by Student ID, name, email, or subject..."
               value="<%= search || '' %>"
-              style="width:100%;padding:9px 14px;border:1px solid var(--border);border-radius:8px;font-size:13.5px;"
+              style="padding:9px 14px;font-size:13.5px;"
             />
           </div>
 
-          <div style="min-width:160px;">
-            <select name="status" class="form-control" style="width:100%;padding:9px 12px;border:1px solid var(--border);border-radius:8px;font-size:13.5px;background:#fff;">
+          <div style="min-width:165px;">
+            <select name="status" class="form-control" style="padding:9px 12px;font-size:13.5px;" onchange="this.form.submit()">
               <option value="">All Statuses</option>
-              <option value="accepted" <%= status === 'accepted' ? 'selected' : '' %>>Accepted by Provider</option>
+              <option value="accepted" <%= status === 'accepted' ? 'selected' : '' %>>Accepted</option>
               <option value="failed" <%= status === 'failed' ? 'selected' : '' %>>Failed</option>
               <option value="sending" <%= status === 'sending' ? 'selected' : '' %>>Sending</option>
               <option value="queued" <%= status === 'queued' ? 'selected' : '' %>>Queued</option>
             </select>
           </div>
 
-          <div style="min-width:170px;">
-            <select name="type" class="form-control" style="width:100%;padding:9px 12px;border:1px solid var(--border);border-radius:8px;font-size:13.5px;background:#fff;">
+          <div style="min-width:190px;">
+            <select name="type" class="form-control" style="padding:9px 12px;font-size:13.5px;" onchange="this.form.submit()">
               <option value="">All Email Types</option>
               <option value="welcome" <%= emailType === 'welcome' ? 'selected' : '' %>>Welcome / Student ID</option>
-              <option value="payment_confirmation" <%= emailType === 'payment_confirmation' ? 'selected' : '' %>>Payment Confirmation</option>
+              <option value="payment_confirmation" <%= emailType === 'payment_confirmation' ? 'selected' : '' %>>Payment Receipt</option>
+              <option value="expiry_reminder" <%= emailType === 'expiry_reminder' ? 'selected' : '' %>>Expiry Reminder</option>
               <option value="rejection" <%= emailType === 'rejection' ? 'selected' : '' %>>Rejection</option>
+              <option value="custom" <%= emailType === 'custom' ? 'selected' : '' %>>Test / Custom</option>
             </select>
           </div>
 
-          <button type="submit" class="btn btn-primary btn-sm" style="padding:9px 18px;display:inline-flex;align-items:center;gap:6px;">
+          <button type="submit" class="btn btn-primary btn-sm" style="padding:9px 18px;">
             <i class="fa-solid fa-filter"></i> Filter
           </button>
           <% if (search || status || emailType) { %>
-            <a href="/admin/emails" class="btn btn-ghost btn-sm" style="border:1px solid var(--border);">Reset</a>
+            <a href="/admin/emails" class="btn btn-ghost btn-sm">Reset</a>
           <% } %>
         </form>
       </div>
 
       <!-- Email Log Table -->
       <div class="card">
-        <div class="card-header" style="display:flex;align-items:center;justify-content:space-between;padding:16px 20px;">
+        <div class="card-header" style="padding:16px 20px;">
           <div class="card-title"><i class="fa-solid fa-list-check"></i> Email Dispatch Log (<%= total %> records)</div>
-          <span style="font-size:12.5px;color:var(--text-muted);">Auto-recorded on every event</span>
+          <span style="font-size:12.5px;color:var(--text-muted);">Click "View Error" on any failed row for the full SMTP message</span>
         </div>
 
-        <div class="table-responsive">
-          <table class="admin-table">
+        <div class="table-wrapper" style="border:none;border-radius:0;">
+          <table class="table email-log-table">
             <thead>
               <tr>
-                <th>Student ID</th>
-                <th>Recipient</th>
-                <th>Email Type</th>
-                <th>Trigger Event</th>
-                <th>Status</th>
-                <th>Attempts</th>
-                <th>Last Attempt</th>
-                <th>Details / Provider Info</th>
-                <th style="text-align:right;">Action</th>
+                <th style="width:120px;">Student ID</th>
+                <th style="width:210px;">Recipient</th>
+                <th style="width:140px;">Email Type</th>
+                <th style="width:130px;">Trigger</th>
+                <th style="width:125px;">Status</th>
+                <th style="width:85px;text-align:center;">Attempts</th>
+                <th style="width:145px;">Last Attempt</th>
+                <th style="width:250px;">Provider Info / Error</th>
+                <th style="width:115px;text-align:right;">Action</th>
               </tr>
             </thead>
             <tbody>
               <% if (!logs || logs.length === 0) { %>
                 <tr>
-                  <td colspan="9" style="text-align:center;padding:36px;color:var(--text-muted);">
+                  <td colspan="9" style="text-align:center;padding:42px;color:var(--text-muted);">
                     <i class="fa-regular fa-envelope-open" style="font-size:28px;display:block;margin-bottom:8px;color:#94a3b8;"></i>
                     No email notification logs found matching the filter.
                   </td>
@@ -202,44 +309,52 @@
                       <% if (log.studentId) { %>
                         <strong style="font-family:monospace;color:var(--primary);"><%= log.studentId %></strong>
                       <% } else { %>
-                        <span style="color:#94a3b8;">N/A</span>
+                        <span style="color:#94a3b8;">System</span>
                       <% } %>
                     </td>
 
                     <td>
-                      <div style="font-weight:600;color:var(--text-primary);"><%= log.recipientName || 'Student' %></div>
-                      <div style="font-size:12px;color:var(--text-muted);"><%= log.recipientEmail %></div>
+                      <div style="font-weight:600;color:var(--text-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="<%= log.recipientName || 'Student' %>"><%= log.recipientName || 'Student' %></div>
+                      <div style="font-size:12px;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="<%= log.recipientEmail %>"><%= log.recipientEmail %></div>
                     </td>
 
                     <td>
                       <% if (log.emailType === 'welcome') { %>
                         <span class="badge type-badge-welcome"><i class="fa-solid fa-id-card"></i> Welcome / ID</span>
                       <% } else if (log.emailType === 'payment_confirmation') { %>
-                        <span class="badge type-badge-payment"><i class="fa-solid fa-receipt"></i> Payment Receipt</span>
+                        <span class="badge type-badge-payment"><i class="fa-solid fa-receipt"></i> Receipt</span>
+                      <% } else if (log.emailType === 'expiry_reminder') { %>
+                        <span class="badge type-badge-expiry"><i class="fa-solid fa-bell"></i> Expiry (3d)</span>
+                      <% } else if (log.emailType === 'custom') { %>
+                        <span class="badge type-badge-other"><i class="fa-solid fa-flask"></i> Test / Custom</span>
                       <% } else { %>
                         <span class="badge type-badge-other"><%= log.emailType %></span>
                       <% } %>
                     </td>
 
-                    <td>
-                      <span style="font-size:12.5px;font-weight:600;text-transform:capitalize;">
-                        <% if (log.triggerEvent === 'registration') { %>
-                          <i class="fa-solid fa-user-plus" style="color:var(--primary);font-size:11px;"></i> Registration
-                        <% } else if (log.triggerEvent === 'online_payment') { %>
-                          <i class="fa-solid fa-credit-card" style="color:#0284c7;font-size:11px;"></i> Online Payment
-                        <% } else if (log.triggerEvent === 'cash_verified') { %>
-                          <i class="fa-solid fa-money-bill-wave" style="color:#16a34a;font-size:11px;"></i> Cash Verified
-                        <% } else if (log.triggerEvent === 'admin_resend') { %>
-                          <i class="fa-solid fa-rotate" style="color:#6366f1;font-size:11px;"></i> Admin Resend
-                        <% } else { %>
-                          <%= log.triggerEvent %>
-                        <% } %>
-                      </span>
+                    <td style="font-size:12.5px;font-weight:600;white-space:nowrap;">
+                      <% if (log.triggerEvent === 'registration') { %>
+                        <i class="fa-solid fa-user-plus" style="color:var(--primary);font-size:11px;"></i> Registration
+                      <% } else if (log.triggerEvent === 'online_payment') { %>
+                        <i class="fa-solid fa-credit-card" style="color:#0284c7;font-size:11px;"></i> Online Pay
+                      <% } else if (log.triggerEvent === 'cash_verified') { %>
+                        <i class="fa-solid fa-money-bill-wave" style="color:#16a34a;font-size:11px;"></i> Cash Verified
+                      <% } else if (log.triggerEvent === 'admin_resend') { %>
+                        <i class="fa-solid fa-rotate" style="color:#6366f1;font-size:11px;"></i> Admin Resend
+                      <% } else if (log.triggerEvent === 'admin_test') { %>
+                        <i class="fa-solid fa-paper-plane" style="color:#2563eb;font-size:11px;"></i> Admin Test
+                      <% } else if (log.triggerEvent === 'expiry_scheduler') { %>
+                        <i class="fa-solid fa-clock" style="color:#d97706;font-size:11px;"></i> Expiry Check
+                      <% } else if (log.triggerEvent === 'retry') { %>
+                        <i class="fa-solid fa-rotate-right" style="color:#6366f1;font-size:11px;"></i> Retry
+                      <% } else { %>
+                        <%= log.triggerEvent %>
+                      <% } %>
                     </td>
 
-                    <td>
+                    <td class="log-status-cell">
                       <% if (log.status === 'accepted') { %>
-                        <span class="badge status-badge-accepted"><i class="fa-solid fa-check"></i> Accepted by Provider</span>
+                        <span class="badge status-badge-accepted"><i class="fa-solid fa-check"></i> Accepted</span>
                       <% } else if (log.status === 'failed') { %>
                         <span class="badge status-badge-failed"><i class="fa-solid fa-xmark"></i> Failed</span>
                       <% } else if (log.status === 'sending') { %>
@@ -249,52 +364,72 @@
                       <% } %>
                     </td>
 
-                    <td style="text-align:center;">
-                      <span class="badge badge-gray"><%= log.attemptCount %></span>
+                    <td class="log-attempts-cell" style="text-align:center;">
+                      <span class="badge badge-gray"><%= log.attemptCount || 1 %></span>
                     </td>
 
-                    <td style="font-size:12px;color:var(--text-secondary);white-space:nowrap;">
-                      <%= new Date(log.lastAttemptAt || log.createdAt).toLocaleString('en-IN', {day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}) %>
+                    <td class="log-last-attempt-cell" style="font-size:12px;color:var(--text-secondary);white-space:nowrap;">
+                      <%= new Date(log.lastAttemptAt || log.updatedAt || log.createdAt).toLocaleString('en-IN', {day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}) %>
                     </td>
 
-                    <td style="max-width:240px;">
+                    <td class="log-details-cell">
                       <% if (log.status === 'accepted') { %>
-                        <span style="font-size:11.5px;color:#166534;font-family:monospace;" title="Message ID">
+                        <span style="font-size:11.5px;color:#166534;font-family:monospace;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="<%= log.messageId || 'Accepted by SMTP' %>">
                           <i class="fa-solid fa-paper-plane"></i> <%= log.messageId || 'Provider confirmed' %>
                         </span>
                       <% } else if (log.errorInfo) { %>
-                        <span style="font-size:11.5px;color:#b91c1c;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="<%= log.errorInfo %>">
-                          <i class="fa-solid fa-triangle-exclamation"></i> <%= log.errorInfo %>
-                        </span>
+                        <div class="email-error-preview">
+                          <span class="email-error-text" title="<%= log.errorInfo %>">
+                            <i class="fa-solid fa-triangle-exclamation"></i> <%= log.errorInfo %>
+                          </span>
+                          <button type="button" class="btn btn-ghost btn-sm" style="padding:2px 7px;font-size:11px;flex-shrink:0;" onclick="toggleErrorDetail('<%= log._id %>')">
+                            View Error
+                          </button>
+                        </div>
                       <% } else { %>
-                        <span style="font-size:11.5px;color:var(--text-muted);">In progress</span>
+                        <span style="font-size:11.5px;color:var(--text-muted);">Pending</span>
                       <% } %>
                     </td>
 
-                    <td style="text-align:right;">
+                    <td style="text-align:right;white-space:nowrap;">
                       <% if (log.status === 'failed' || log.status === 'queued') { %>
-                        <button 
-                          type="button" 
-                          class="btn btn-sm btn-ghost" 
-                          onclick="retryEmail('<%= log._id %>', this)" 
-                          style="font-size:12px;padding:5px 10px;border:1px solid #cbd5e1;"
+                        <button
+                          type="button"
+                          class="btn btn-sm btn-primary"
+                          onclick="retryEmail('<%= log._id %>', this)"
+                          style="font-size:12px;padding:6px 12px;"
                           title="Retry Email Send"
                         >
                           <i class="fa-solid fa-rotate-right"></i> Retry
                         </button>
                       <% } else { %>
-                        <button 
-                          type="button" 
-                          class="btn btn-sm btn-ghost" 
-                          onclick="retryEmail('<%= log._id %>', this)" 
-                          style="font-size:12px;padding:5px 10px;color:#64748b;"
-                          title="Force Resend Email"
+                        <button
+                          type="button"
+                          class="btn btn-sm btn-ghost"
+                          onclick="retryEmail('<%= log._id %>', this)"
+                          style="font-size:12px;padding:6px 12px;"
+                          title="Resend Email"
                         >
                           <i class="fa-solid fa-envelope"></i> Resend
                         </button>
                       <% } %>
                     </td>
                   </tr>
+                  <% if (log.errorInfo) { %>
+                  <tr class="error-detail-row" id="error-detail-<%= log._id %>" style="display:none;">
+                    <td colspan="9">
+                      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;">
+                        <div>
+                          <div style="font-size:11.5px;font-weight:700;text-transform:uppercase;color:#991b1b;margin-bottom:4px;">
+                            Full SMTP Error Details (<%= log.subject %>)
+                          </div>
+                          <div class="error-detail-box"><%= log.errorInfo %></div>
+                        </div>
+                        <button type="button" class="btn btn-ghost btn-sm" onclick="toggleErrorDetail('<%= log._id %>')" style="padding:4px 8px;font-size:11px;">Close</button>
+                      </div>
+                    </td>
+                  </tr>
+                  <% } %>
                 <% }) %>
               <% } %>
             </tbody>
@@ -309,10 +444,10 @@
             </div>
             <div style="display:flex;gap:6px;">
               <% if (page > 1) { %>
-                <a href="/admin/emails?page=<%= page - 1 %>&search=<%= search %>&status=<%= status %>&type=<%= emailType %>" class="btn btn-sm btn-ghost">← Previous</a>
+                <a href="/admin/emails?page=<%= page - 1 %>&search=<%= encodeURIComponent(search) %>&status=<%= encodeURIComponent(status) %>&type=<%= encodeURIComponent(emailType) %>" class="btn btn-sm btn-ghost">← Previous</a>
               <% } %>
               <% if (page < totalPages) { %>
-                <a href="/admin/emails?page=<%= page + 1 %>&search=<%= search %>&status=<%= status %>&type=<%= emailType %>" class="btn btn-sm btn-ghost">Next →</a>
+                <a href="/admin/emails?page=<%= page + 1 %>&search=<%= encodeURIComponent(search) %>&status=<%= encodeURIComponent(status) %>&type=<%= encodeURIComponent(emailType) %>" class="btn btn-sm btn-ghost">Next →</a>
               <% } %>
             </div>
           </div>
@@ -328,29 +463,156 @@
 
 <script src="/js/admin.js"></script>
 <script>
+  function toggleErrorDetail(logId) {
+    const row = document.getElementById(`error-detail-${logId}`);
+    if (!row) return;
+    row.style.display = row.style.display === 'none' ? 'table-row' : 'none';
+  }
+
+  async function verifySmtpConnection(btn) {
+    if (btn) {
+      btn.disabled = true;
+      btn.dataset.origHtml = btn.innerHTML;
+      btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Verifying...';
+    }
+    try {
+      const res = await fetch('/admin/emails/verify', {
+        headers: { 'Accept': 'application/json' },
+      });
+      if (res.status === 401) {
+        window.location.href = '/admin/login';
+        return;
+      }
+      const data = await res.json();
+      const badge = document.getElementById('smtpStatusBadge');
+      const banner = document.getElementById('smtpBanner');
+      const st = data.status || {};
+
+      if (data.success && st.verified) {
+        badge.className = 'smtp-pill smtp-pill-ok';
+        badge.innerHTML = `<i class="fa-solid fa-circle-check"></i> SMTP Verified (${st.host}:${st.port})`;
+        badge.title = st.message;
+        if (banner) banner.style.display = 'none';
+        showToast('✅ ' + st.message, 'success');
+      } else {
+        badge.className = st.configured ? 'smtp-pill smtp-pill-fail' : 'smtp-pill smtp-pill-warn';
+        badge.innerHTML = st.configured
+          ? '<i class="fa-solid fa-circle-xmark"></i> SMTP Connection Failed'
+          : '<i class="fa-solid fa-triangle-exclamation"></i> SMTP Not Configured';
+        badge.title = st.message || data.message;
+        if (banner) {
+          banner.style.display = 'flex';
+          document.getElementById('smtpBannerTitle').textContent = st.configured
+            ? 'SMTP Verification Failed (transporter.verify())'
+            : 'SMTP Credentials Not Configured';
+          document.getElementById('smtpBannerMsg').textContent = st.message || data.message;
+        }
+        showToast('❌ ' + (st.message || data.message), 'danger');
+      }
+    } catch (err) {
+      showToast('❌ Network error verifying SMTP: ' + err.message, 'danger');
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.innerHTML = btn.dataset.origHtml || '<i class="fa-solid fa-plug-circle-check"></i> Verify SMTP';
+      }
+    }
+  }
+
+  async function handleSendTestEmail(e) {
+    e.preventDefault();
+    const btn = document.getElementById('sendTestEmailBtn');
+    const recipientInput = document.getElementById('testEmailRecipient');
+    const recipientEmail = recipientInput ? recipientInput.value.trim() : '';
+
+    btn.disabled = true;
+    const origHtml = btn.innerHTML;
+    btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Sending...';
+
+    try {
+      const res = await fetch('/admin/emails/test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+        body: JSON.stringify({ recipientEmail }),
+      });
+      if (res.status === 401) {
+        window.location.href = '/admin/login';
+        return;
+      }
+      const data = await res.json();
+      if (data.success) {
+        showToast('✅ ' + data.message, 'success');
+        setTimeout(() => location.reload(), 900);
+      } else {
+        showToast('❌ ' + (data.message || 'Test email failed'), 'danger');
+        setTimeout(() => location.reload(), 1400);
+      }
+    } catch (err) {
+      showToast('❌ Server error: ' + err.message, 'danger');
+    } finally {
+      btn.disabled = false;
+      btn.innerHTML = origHtml;
+    }
+  }
+
+  async function triggerExpiryReminders(btn) {
+    if (btn) {
+      btn.disabled = true;
+      btn.dataset.origHtml = btn.innerHTML;
+      btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Checking...';
+    }
+    try {
+      const res = await fetch('/admin/emails/send-expiry-reminders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+      });
+      if (res.status === 401) {
+        window.location.href = '/admin/login';
+        return;
+      }
+      const data = await res.json();
+      if (data.success) {
+        showToast('✅ ' + data.message, 'success');
+        if (data.summary && (data.summary.sent > 0 || data.summary.failed > 0)) {
+          setTimeout(() => location.reload(), 1000);
+        }
+      } else {
+        showToast('❌ ' + (data.message || 'Failed to check reminders'), 'danger');
+      }
+    } catch (err) {
+      showToast('❌ Error: ' + err.message, 'danger');
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.innerHTML = btn.dataset.origHtml || '<i class="fa-solid fa-bell"></i> Run Expiry Reminders';
+      }
+    }
+  }
+
   async function retryEmail(logId, btn) {
     if (btn) {
       btn.disabled = true;
       btn.dataset.origHtml = btn.innerHTML;
-      btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Retrying...';
+      btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Sending...';
     }
 
     try {
       const res = await fetch(`/admin/emails/${logId}/retry`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
       });
+      if (res.status === 401) {
+        window.location.href = '/admin/login';
+        return;
+      }
 
       const data = await res.json();
       if (data.success) {
-        showToast('✅ ' + (data.message || 'Email retried successfully!'), 'success');
-        setTimeout(() => location.reload(), 900);
+        showToast('✅ ' + (data.message || 'Email sent successfully!'), 'success');
+        setTimeout(() => location.reload(), 800);
       } else {
         showToast('❌ ' + (data.message || 'Retry failed'), 'danger');
-        if (btn) {
-          btn.disabled = false;
-          btn.innerHTML = btn.dataset.origHtml || '<i class="fa-solid fa-rotate-right"></i> Retry';
-        }
+        setTimeout(() => location.reload(), 1200);
       }
     } catch (err) {
       showToast('❌ Server error: ' + err.message, 'danger');

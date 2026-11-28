@@ -1,4 +1,4 @@
-require('dotenv').config();
+require('./config/env');
 
 const express = require('express');
 const path = require('path');
@@ -44,6 +44,17 @@ const startServer = async () => {
   // ─── Initialize Study Seats ───────────────────────────────────────────────
   const initSeats = require('./utils/initSeats');
   await initSeats();
+
+  // ─── Plan Expiry Reminder Scheduler (3 days before expiry) ───────────────
+  if (process.env.NODE_ENV !== 'test') {
+    const { runPlanExpiryReminders } = require('./services/reminderService');
+    setTimeout(() => {
+      runPlanExpiryReminders().catch((e) => console.warn('Expiry reminder startup check:', e.message));
+    }, 30 * 1000);
+    setInterval(() => {
+      runPlanExpiryReminders().catch((e) => console.warn('Expiry reminder interval check:', e.message));
+    }, 6 * 60 * 60 * 1000);
+  }
 
   // ─── Auto-Seed Admin if None Exists ─────────────────────────────────────
   try {

@@ -6,6 +6,7 @@ const Admin = require('../models/Admin');
  */
 const adminAuth = async (req, res, next) => {
   const isApiRequest = req.xhr || 
+    req.path.startsWith('/api/') ||
     req.path.endsWith('/approve') || 
     req.path.endsWith('/reject') || 
     req.path.endsWith('/delete') || 
@@ -14,6 +15,10 @@ const adminAuth = async (req, res, next) => {
     req.path.endsWith('/mark-cash-paid') || 
     req.path.endsWith('/assign-id') || 
     req.path.endsWith('/resend-email') ||
+    req.path.endsWith('/retry') ||
+    req.path.endsWith('/emails/test') ||
+    req.path.endsWith('/emails/verify') ||
+    req.path.endsWith('/emails/send-expiry-reminders') ||
     Boolean(req.headers.accept && req.headers.accept.includes('application/json')) ||
     Boolean(req.headers['content-type'] && req.headers['content-type'].includes('application/json'));
 
