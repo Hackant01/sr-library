@@ -12,13 +12,13 @@
 <body>
 <div class="admin-wrapper">
 
-  <%- include('./partials/sidebar', { currentPage: 'dashboard', pendingCount: stats.pendingCashPayments }) %>
+  <%- include('./partials/sidebar', { currentPage: 'dashboard' }) %>
 
   <div class="admin-main">
     <!-- Topbar -->
     <div class="admin-topbar">
       <button class="admin-sidebar-toggle" id="sidebarToggle" onclick="toggleSidebar()"><i class="fa-solid fa-bars"></i></button>
-      <div class="admin-topbar-title">Dashboard Overview</div>
+      <div class="admin-topbar-title">Dashboard</div>
       <div style="display:flex;align-items:center;gap:12px;">
         <span style="font-size:13px;color:var(--text-muted);">
           <i class="fa-regular fa-calendar"></i> <%= new Date().toLocaleDateString('en-IN', {weekday:'long', day:'2-digit', month:'long', year:'numeric'}) %>
@@ -28,6 +28,31 @@
 
     <!-- Content -->
     <div class="admin-content">
+
+      <% if (typeof failedEmails7d !== 'undefined' && failedEmails7d.length > 0) { %>
+      <!-- Failed Emails Alert Strip (last 7 days only) -->
+      <div style="background:#fef2f2;border:1px solid #fecaca;border-left:4px solid #dc2626;border-radius:10px;padding:12px 18px;margin-bottom:20px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;">
+        <div style="display:flex;align-items:center;gap:10px;color:#991b1b;font-size:13.5px;font-weight:600;">
+          <i class="fa-solid fa-triangle-exclamation" style="color:#dc2626;font-size:16px;"></i>
+          <span><%= failedEmails7d.length %> email<%= failedEmails7d.length > 1 ? 's' : '' %> failed in the last 7 days — review:</span>
+          <span style="display:inline-flex;gap:8px;flex-wrap:wrap;">
+            <% const seenRecipients = new Set(); %>
+            <% failedEmails7d.slice(0, 4).forEach(fe => {
+              const key = fe.student ? String(fe.student._id) : fe.recipientEmail;
+              if (seenRecipients.has(key)) return;
+              seenRecipients.add(key);
+              const href = fe.student ? `/admin/students/${fe.student._id}?tab=emails` : '/admin/settings#email-settings';
+              const label = fe.student ? (fe.student.fullName || fe.recipientName || fe.recipientEmail) : (fe.recipientName || fe.recipientEmail);
+            %>
+              <a href="<%= href %>" style="background:#ffffff;border:1px solid #fca5a5;color:#b91c1c;padding:2px 9px;border-radius:9999px;font-size:12px;text-decoration:none;">
+                <%= label %> →
+              </a>
+            <% }) %>
+          </span>
+        </div>
+        <a href="/admin/settings#email-settings" style="font-size:12.5px;font-weight:700;color:#b91c1c;text-decoration:underline;">Check Email Provider →</a>
+      </div>
+      <% } %>
 
       <!-- Welcome Banner -->
       <div style="background:linear-gradient(135deg,var(--primary) 0%,var(--primary-light) 100%);border-radius:var(--radius-lg);padding:24px 28px;margin-bottom:28px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:16px;">
@@ -54,18 +79,7 @@
         </div>
       </div>
 
-      <!-- Quick Section Pills -->
-      <div style="display:flex;gap:10px;margin-bottom:24px;overflow-x:auto;-webkit-overflow-scrolling:touch;padding-bottom:4px;">
-        <a href="/admin/dashboard" class="btn btn-sm btn-primary" style="white-space:nowrap;font-size:12.5px;"><i class="fa-solid fa-gauge-high"></i> Overview</a>
-        <a href="/admin/students" class="btn btn-sm btn-ghost" style="white-space:nowrap;font-size:12.5px;border:1px solid var(--border);"><i class="fa-solid fa-users"></i> Student Management</a>
-        <a href="/admin/seats" class="btn btn-sm btn-ghost" style="white-space:nowrap;font-size:12.5px;border:1px solid var(--border);"><i class="fa-solid fa-chair"></i> Seat Management (43)</a>
-        <a href="/admin/bookings" class="btn btn-sm btn-ghost" style="white-space:nowrap;font-size:12.5px;border:1px solid var(--border);"><i class="fa-solid fa-calendar-check"></i> Booking Management</a>
-        <a href="/admin/payments" class="btn btn-sm btn-ghost" style="white-space:nowrap;font-size:12.5px;border:1px solid var(--border);"><i class="fa-solid fa-credit-card"></i> Payments</a>
-        <a href="/admin/emails" class="btn btn-sm btn-ghost" style="white-space:nowrap;font-size:12.5px;border:1px solid var(--border);"><i class="fa-solid fa-envelope-circle-check"></i> Email Notifications</a>
-        <a href="/admin/profile" class="btn btn-sm btn-ghost" style="white-space:nowrap;font-size:12.5px;border:1px solid var(--border);"><i class="fa-solid fa-sliders"></i> Settings</a>
-      </div>
-
-      <!-- Physical Seat Overview Stats (43 Seats) -->
+      <!-- Physical Seat Overview Stats -->
       <div class="mb-24">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;flex-wrap:wrap;gap:8px;">
           <h2 style="font-size:17px;font-weight:700;color:var(--text);margin:0;display:flex;align-items:center;gap:8px;">
@@ -81,7 +95,7 @@
           <div class="stat-card" style="--stat-color:#2563eb;--stat-bg:rgba(37,99,235,0.1);border:1px solid #bfdbfe;">
             <div class="stat-icon"><i class="fa-solid fa-chair" style="color:#2563eb;"></i></div>
             <div class="stat-info">
-              <div class="stat-value" style="color:#1d4ed8;">43</div>
+              <div class="stat-value" style="color:#1d4ed8;"><%= stats.totalSeats || 43 %></div>
               <div class="stat-label">Total Study Desks</div>
               <div class="stat-change" style="color:#2563eb;">Complete hall capacity</div>
             </div>
@@ -108,9 +122,9 @@
           <div class="stat-card" style="--stat-color:#64748b;--stat-bg:rgba(100,116,139,0.1);border:1px solid #e2e8f0;">
             <div class="stat-icon"><i class="fa-solid fa-lock" style="color:#64748b;"></i></div>
             <div class="stat-info">
-              <div class="stat-value" style="color:#475569;">5</div>
+              <div class="stat-value" style="color:#475569;"><%= stats.maintenanceSeats || 0 %></div>
               <div class="stat-label">Locked / Unavailable</div>
-              <div class="stat-change" style="color:#64748b;">Seats 13, 14, 15, 17, 19</div>
+              <div class="stat-change" style="color:#64748b;">Editable in Seats</div>
             </div>
           </div>
         </div>

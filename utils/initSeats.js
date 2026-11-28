@@ -61,14 +61,7 @@ const initSeats = async () => {
     const is43Configured = existingSeats.length === 43 && !hasOldFormat;
 
     if (is43Configured) {
-      // Ensure the designated locked seats (13, 14, 15, 17, 19) have locked status unless already locked
-      for (const lockedNum of LOCKED_SEAT_NUMBERS) {
-        const s = await Seat.findOne({ seatNumber: lockedNum });
-        if (s && s.status !== 'locked' && s.status !== 'occupied') {
-          s.status = 'locked';
-          await s.save();
-        }
-      }
+      // Respect admin lock/unlock edits stored in DB — do not overwrite seat statuses on restart
       return;
     }
 

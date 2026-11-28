@@ -1,4 +1,5 @@
 const EmailLog = require('../models/EmailLog');
+const LibrarySettings = require('../models/LibrarySettings');
 const { getEmailConfig } = require('../config/env');
 const {
   sendEmail,
@@ -335,6 +336,16 @@ ${libraryName} Team (+91 8103485288)
   return { subject, text, html };
 };
 
+const isAutoEmailEnabled = async (toggleKey) => {
+  try {
+    const settings = await LibrarySettings.getSettings();
+    if (!settings?.emailToggles) return true;
+    return settings.emailToggles[toggleKey] !== false;
+  } catch (_) {
+    return true;
+  }
+};
+
 const sendWelcomeEmail = async (student, options = {}) => {
   if (!student || !student.email) {
     return { success: false, message: 'Invalid student or missing email address.' };
@@ -342,6 +353,13 @@ const sendWelcomeEmail = async (student, options = {}) => {
 
   const triggerEvent = options.triggerEvent || 'registration';
   const forceResend = Boolean(options.forceResend);
+
+  if (triggerEvent === 'registration' && !forceResend && !options.existingLog) {
+    const enabled = await isAutoEmailEnabled('welcomeEmail');
+    if (!enabled) {
+      return { success: false, skippedBySetting: true, message: 'Automatic welcome emails are disabled in Settings.' };
+    }
+  }
 
   if (!forceResend && !options.existingLog) {
     const existingSent = await EmailLog.findOne({
@@ -393,6 +411,13 @@ const sendPaymentConfirmationEmail = async (student, payment, options = {}) => {
   const triggerEvent = options.triggerEvent || (payment?.paymentMethod === 'cash' ? 'cash_verified' : 'online_payment');
   const forceResend = Boolean(options.forceResend);
 
+  if ((triggerEvent === 'cash_verified' || triggerEvent === 'online_payment') && !forceResend && !options.existingLog) {
+    const enabled = await isAutoEmailEnabled('paymentReceiptEmail');
+    if (!enabled) {
+      return { success: false, skippedBySetting: true, message: 'Automatic payment receipt emails are disabled in Settings.' };
+    }
+  }
+
   if (!forceResend && !options.existingLog && payment && payment._id) {
     const existingSent = await EmailLog.findOne({
       recipientEmail: student.email.toLowerCase().trim(),
@@ -440,6 +465,13 @@ const sendPaymentConfirmationEmail = async (student, payment, options = {}) => {
 const sendPlanExpiryReminderEmail = async (student, planDetails = {}, options = {}) => {
   if (!student || !student.email) {
     return { success: false, message: 'Invalid student or missing email address.' };
+  }
+
+  if ((options.triggerEvent || 'expiry_scheduler') === 'expiry_scheduler' && !options.existingLog && !options.forceSend) {
+    const enabled = await isAutoEmailEnabled('expiryReminderEmail');
+    if (!enabled) {
+      return { success: false, skippedBySetting: true, message: 'Automatic expiry reminder emails are disabled in Settings.' };
+    }
   }
 
   const { subject, text, html } = buildExpiryReminderContent(student, planDetails);

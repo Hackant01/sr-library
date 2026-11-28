@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Reports | <%= libraryName %> Admin</title>
+  <link rel="stylesheet" href="/css/style.css" />
+  <link rel="stylesheet" href="/css/responsive.css" />
+  <link rel="stylesheet" href="/css/admin.css" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+</head>
+<body>
+<div class="admin-wrapper">
+  <%- include('./partials/sidebar', { currentPage: 'reports' }) %>
+  <div class="admin-main">
+    <div class="admin-topbar">
+      <button class="admin-sidebar-toggle" onclick="toggleSidebar()"><i class="fa-solid fa-bars"></i></button>
+      <div class="admin-topbar-title">Reports</div>
+    </div>
+    <div class="admin-content">
+      <div class="card">
+        <div class="card-header"><div class="card-title"><i class="fa-solid fa-chart-line"></i> Library Reports</div></div>
+        <div class="card-body">Full monthly revenue, seat occupancy, student growth, dues reports &amp; CSV export coming in Part H.</div>
+      </div>
+    </div>
+  </div>
+</div>
+<script src="/js/admin.js"></script>
+</body>
+</html>

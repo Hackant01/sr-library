@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Settings | <%= libraryName %> Admin</title>
+  <link rel="stylesheet" href="/css/style.css" />
+  <link rel="stylesheet" href="/css/responsive.css" />
+  <link rel="stylesheet" href="/css/admin.css" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+  <style>
+    .provider-pill { display:inline-flex;align-items:center;gap:6px;padding:5px 12px;border-radius:9999px;font-size:12.5px;font-weight:700; }
+    .provider-pill-ok { background:#dcfce7;color:#15803d;border:1px solid #bbf7d0; }
+    .provider-pill-fail { background:#fee2e2;color:#b91c1c;border:1px solid #fecaca; }
+    .provider-pill-warn { background:#fef3c7;color:#b45309;border:1px solid #fde68a; }
+    .toggle-row { display:flex;align-items:center;justify-content:space-between;padding:12px 0;border-bottom:1px solid var(--border);gap:12px; }
+    .toggle-row:last-child { border-bottom:none; }
+    .switch { position:relative;display:inline-block;width:44px;height:24px;flex-shrink:0; }
+    .switch input { opacity:0;width:0;height:0; }
+    .slider { position:absolute;cursor:pointer;inset:0;background:#cbd5e1;border-radius:9999px;transition:.2s; }
+    .slider:before { position:absolute;content:"";height:18px;width:18px;left:3px;bottom:3px;background:#fff;border-radius:50%;transition:.2s; }
+    input:checked + .slider { background:#16a34a; }
+    input:checked + .slider:before { transform:translateX(20px); }
+  </style>
+</head>
+<body>
+<div class="admin-wrapper">
+  <%- include('./partials/sidebar', { currentPage: 'settings' }) %>
+
+  <div class="admin-main">
+    <div class="admin-topbar">
+      <button class="admin-sidebar-toggle" onclick="toggleSidebar()" aria-label="Toggle Sidebar"><i class="fa-solid fa-bars"></i></button>
+      <div class="admin-topbar-title">Settings</div>
+      <div style="font-size:13px;color:var(--text-muted);">
+        Signed in as <strong><%= admin.name %></strong> (<%= admin.role === 'superadmin' ? 'Super Admin' : 'Staff' %>)
+      </div>
+    </div>
+
+    <div class="admin-content">
+
+      <!-- Email Card (Part B.2) -->
+      <div class="card mb-24" id="email-settings" style="border:1px solid #bfdbfe;">
+        <div class="card-header" style="background:linear-gradient(135deg,#f8faff,#ffffff);flex-wrap:wrap;gap:12px;">
+          <div class="card-title"><i class="fa-solid fa-envelope-circle-check" style="color:var(--primary);"></i> Email Delivery &amp; Brevo Settings</div>
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+            <span id="providerStatusBadge" class="provider-pill <%= emailStatus.verified ? 'provider-pill-ok' : (emailStatus.configured ? 'provider-pill-fail' : 'provider-pill-warn') %>">
+              <i class="fa-solid <%= emailStatus.verified ? 'fa-circle-check' : (emailStatus.configured ? 'fa-circle-xmark' : 'fa-triangle-exclamation') %>"></i>
+              <%= emailStatus.badgeText %>
+            </span>
+            <button type="button" id="checkProviderBtn" class="btn btn-ghost btn-sm">
+              <i class="fa-solid fa-plug-circle-check"></i> Check Provider
+            </button>
+          </div>
+        </div>
+
+        <div class="card-body">
+          <div id="providerStatusDetail" style="font-size:13px;color:<%= emailStatus.verified ? '#166534' : '#991b1b' %>;background:<%= emailStatus.verified ? '#f0fdf4' : '#fef2f2' %>;border:1px solid <%= emailStatus.verified ? '#bbf7d0' : '#fecaca' %>;border-radius:8px;padding:10px 14px;margin-bottom:18px;">
+            <%= emailStatus.message %>
+          </div>
+
+          <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(300px, 1fr));gap:24px;">
+            <!-- Send Test Email & Expiry Reminders -->
+            <div>
+              <h4 style="font-size:14px;font-weight:700;margin-bottom:8px;">Send Test Email</h4>
+              <p style="font-size:12.5px;color:var(--text-muted);margin-bottom:10px;">
+                Sender: <strong><%= emailStatus.fromEmail || 'noreply@srlibrary.co.in' %></strong>
+                <% if (emailStatus.replyTo) { %> &bull; Reply-To: <strong><%= emailStatus.replyTo %></strong><% } %>
+              </p>
+              <form id="settingsTestEmailForm" style="display:flex;gap:8px;flex-wrap:wrap;">
+                <input type="email" id="settingsTestRecipient" class="form-control" style="flex:1;min-width:200px;" placeholder="Recipient email" value="<%= emailStatus.replyTo || admin.email || 'srselfstudyzone@gmail.com' %>" required />
+                <button type="submit" id="settingsSendTestBtn" class="btn btn-primary btn-sm">
+                  <i class="fa-solid fa-paper-plane"></i> Send Test Email
+                </button>
+              </form>
+              <div id="settingsTestFeedback" style="display:none;margin-top:10px;padding:8px 12px;border-radius:8px;font-size:12.5px;font-weight:600;"></div>
+
+              <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+                <div>
+                  <div style="font-size:13px;font-weight:700;">Plan Expiry Reminders (3 days before)</div>
+                  <div style="font-size:12px;color:var(--text-muted);">Runs automatically every 6h or manually on demand.</div>
+                </div>
+                <button type="button" id="settingsRunRemindersBtn" class="btn btn-ghost btn-sm">
+                  <i class="fa-solid fa-bell"></i> Run Expiry Reminders
+                </button>
+              </div>
+            </div>
+
+            <!-- Automated Email Toggles -->
+            <div>
+              <h4 style="font-size:14px;font-weight:700;margin-bottom:8px;">Automated Email Toggles</h4>
+              <form id="emailTogglesForm">
+                <div class="toggle-row">
+                  <div>
+                    <div style="font-size:13.5px;font-weight:600;">Welcome &amp; Student ID Email</div>
+                    <div style="font-size:12px;color:var(--text-muted);">Sent automatically upon student registration.</div>
+                  </div>
+                  <label class="switch">
+                    <input type="checkbox" id="toggleWelcomeEmail" <%= settings.emailToggles?.welcomeEmail !== false ? 'checked' : '' %> />
+                    <span class="slider"></span>
+                  </label>
+                </div>
+                <div class="toggle-row">
+                  <div>
+                    <div style="font-size:13.5px;font-weight:600;">Payment Receipt Email</div>
+                    <div style="font-size:12px;color:var(--text-muted);">Sent on online payment verification and cash verification.</div>
+                  </div>
+                  <label class="switch">
+                    <input type="checkbox" id="toggleReceiptEmail" <%= settings.emailToggles?.paymentReceiptEmail !== false ? 'checked' : '' %> />
+                    <span class="slider"></span>
+                  </label>
+                </div>
+                <div class="toggle-row">
+                  <div>
+                    <div style="font-size:13.5px;font-weight:600;">Plan Expiry Reminder (3 days before)</div>
+                    <div style="font-size:12px;color:var(--text-muted);">Sent automatically before a student's plan expires.</div>
+                  </div>
+                  <label class="switch">
+                    <input type="checkbox" id="toggleExpiryEmail" <%= settings.emailToggles?.expiryReminderEmail !== false ? 'checked' : '' %> />
+                    <span class="slider"></span>
+                  </label>
+                </div>
+                <div style="margin-top:14px;text-align:right;">
+                  <button type="submit" id="saveTogglesBtn" class="btn btn-primary btn-sm">
+                    <i class="fa-solid fa-floppy-disk"></i> Save Email Preferences
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Account Info Card -->
+      <div class="profile-grid">
+        <div class="card" style="padding:32px;text-align:center;">
+          <div style="width:76px;height:76px;background:linear-gradient(135deg,var(--primary),var(--primary-light));border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:30px;color:#fff;font-weight:700;margin:0 auto 14px;">
+            <%= admin.name.charAt(0).toUpperCase() %>
+          </div>
+          <h2 style="font-size:19px;margin-bottom:4px;"><%= admin.name %></h2>
+          <p style="color:var(--text-muted);font-size:13.5px;margin-bottom:12px;"><%= admin.email %></p>
+          <span class="badge badge-info" style="padding:5px 14px;font-size:12.5px;"><%= admin.role === 'superadmin' ? 'Super Admin' : 'Staff' %></span>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title"><i class="fa-solid fa-user-shield"></i> Admin Account</div>
+          </div>
+          <div class="card-body">
+            <table class="detail-info-table">
+              <tr><td>Name</td><td><%= admin.name %></td></tr>
+              <tr><td>Email</td><td><%= admin.email %></td></tr>
+              <tr><td>Role</td><td><%= admin.role === 'superadmin' ? 'Super Admin' : 'Staff' %></td></tr>
+              <tr><td>Last Login</td><td><%= admin.lastLogin ? new Date(admin.lastLogin).toLocaleString('en-IN') : 'N/A' %></td></tr>
+            </table>
+            <div style="margin-top:16px;">
+              <form action="/admin/logout" method="POST">
+                <button type="submit" class="btn btn-danger btn-sm"><i class="fa-solid fa-right-from-bracket"></i> Logout</button>
+              </form>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<div class="toast-container" id="toastContainer"></div>
+<script src="/js/admin.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+  const checkBtn = document.getElementById('checkProviderBtn');
+  const testForm = document.getElementById('settingsTestEmailForm');
+  const remBtn = document.getElementById('settingsRunRemindersBtn');
+  const togglesForm = document.getElementById('emailTogglesForm');
+
+  function showBox(msg, ok) {
+    const box = document.getElementById('settingsTestFeedback');
+    box.style.display = 'block';
+    box.style.background = ok ? '#dcfce7' : '#fee2e2';
+    box.style.color = ok ? '#15803d' : '#991b1b';
+    box.style.border = ok ? '1px solid #bbf7d0' : '1px solid #fecaca';
+    box.textContent = msg;
+  }
+
+  checkBtn?.addEventListener('click', async () => {
+    checkBtn.disabled = true;
+    const orig = checkBtn.innerHTML;
+    checkBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Checking...';
+    try {
+      const res = await fetch('/admin/emails/verify', { headers: { 'Accept': 'application/json' } });
+      const data = await res.json();
+      const st = data.status || {};
+      const badge = document.getElementById('providerStatusBadge');
+      const detail = document.getElementById('providerStatusDetail');
+      badge.className = 'provider-pill ' + (st.verified ? 'provider-pill-ok' : (st.configured ? 'provider-pill-fail' : 'provider-pill-warn'));
+      badge.innerHTML = `<i class="fa-solid ${st.verified ? 'fa-circle-check' : (st.configured ? 'fa-circle-xmark' : 'fa-triangle-exclamation')}"></i> ${st.badgeText || 'Unknown'}`;
+      detail.style.background = st.verified ? '#f0fdf4' : '#fef2f2';
+      detail.style.color = st.verified ? '#166534' : '#991b1b';
+      detail.style.borderColor = st.verified ? '#bbf7d0' : '#fecaca';
+      detail.textContent = st.message || data.message;
+      showToast(st.verified ? '✅ ' + st.message : '❌ ' + (st.message || data.message), st.verified ? 'success' : 'danger');
+    } catch (e) {
+      showToast('❌ Error: ' + e.message, 'danger');
+    } finally {
+      checkBtn.disabled = false;
+      checkBtn.innerHTML = orig;
+    }
+  });
+
+  testForm?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = document.getElementById('settingsSendTestBtn');
+    const recipientEmail = document.getElementById('settingsTestRecipient').value.trim();
+    btn.disabled = true;
+    const orig = btn.innerHTML;
+    btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Sending...';
+    try {
+      const res = await fetch('/admin/emails/test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+        body: JSON.stringify({ recipientEmail }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        const msg = '✅ ' + data.message + (data.messageId ? ` (${data.messageId})` : '');
+        showBox(msg, true);
+        showToast(msg, 'success');
+      } else {
+        const msg = '❌ ' + (data.message || 'Failed to send test email');
+        showBox(msg, false);
+        showToast(msg, 'danger');
+      }
+    } catch (err) {
+      showBox('❌ Error: ' + err.message, false);
+      showToast('❌ Error: ' + err.message, 'danger');
+    } finally {
+      btn.disabled = false;
+      btn.innerHTML = orig;
+    }
+  });
+
+  remBtn?.addEventListener('click', async () => {
+    remBtn.disabled = true;
+    const orig = remBtn.innerHTML;
+    remBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Running...';
+    try {
+      const res = await fetch('/admin/emails/send-expiry-reminders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+      });
+      const data = await res.json();
+      showBox(data.success ? '✅ ' + data.message : '❌ ' + data.message, Boolean(data.success));
+      showToast((data.success ? '✅ ' : '❌ ') + data.message, data.success ? 'success' : 'danger');
+    } catch (err) {
+      showToast('❌ Error: ' + err.message, 'danger');
+    } finally {
+      remBtn.disabled = false;
+      remBtn.innerHTML = orig;
+    }
+  });
+
+  togglesForm?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = document.getElementById('saveTogglesBtn');
+    btn.disabled = true;
+    const orig = btn.innerHTML;
+    btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Saving...';
+    try {
+      const res = await fetch('/admin/settings/email-toggles', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+        body: JSON.stringify({
+          welcomeEmail: document.getElementById('toggleWelcomeEmail').checked,
+          paymentReceiptEmail: document.getElementById('toggleReceiptEmail').checked,
+          expiryReminderEmail: document.getElementById('toggleExpiryEmail').checked,
+        }),
+      });
+      const data = await res.json();
+      showToast((data.success ? '✅ ' : '❌ ') + data.message, data.success ? 'success' : 'danger');
+    } catch (err) {
+      showToast('❌ Error: ' + err.message, 'danger');
+    } finally {
+      btn.disabled = false;
+      btn.innerHTML = orig;
+    }
+  });
+});
+</script>
+</body>
+</html>

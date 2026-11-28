@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Activity Log | <%= libraryName %> Admin</title>
+  <link rel="stylesheet" href="/css/style.css" />
+  <link rel="stylesheet" href="/css/responsive.css" />
+  <link rel="stylesheet" href="/css/admin.css" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+</head>
+<body>
+<div class="admin-wrapper">
+  <%- include('./partials/sidebar', { currentPage: 'activity-log' }) %>
+  <div class="admin-main">
+    <div class="admin-topbar">
+      <button class="admin-sidebar-toggle" onclick="toggleSidebar()"><i class="fa-solid fa-bars"></i></button>
+      <div class="admin-topbar-title">Activity Log</div>
+    </div>
+    <div class="admin-content">
+      <div class="card">
+        <div class="card-header"><div class="card-title"><i class="fa-solid fa-clock-rotate-left"></i> Recent Admin Activity (<%= logs.length %>)</div></div>
+        <div class="table-wrapper" style="border:none;">
+          <table class="table">
+            <thead><tr><th>Time</th><th>Actor</th><th>Action</th><th>Target</th><th>Details</th></tr></thead>
+            <tbody>
+              <% if (!logs || logs.length === 0) { %>
+                <tr><td colspan="5" style="text-align:center;padding:32px;color:var(--text-muted);">No activity recorded yet.</td></tr>
+              <% } else { logs.forEach(l => { %>
+                <tr>
+                  <td style="white-space:nowrap;font-size:12.5px;"><%= new Date(l.createdAt).toLocaleString('en-IN') %></td>
+                  <td><strong><%= l.adminName %></strong><div style="font-size:11.5px;color:var(--text-muted);"><%= l.adminRole || '' %></div></td>
+                  <td><span class="badge badge-info"><%= l.action %></span></td>
+                  <td><%= l.entityLabel || l.entityType %></td>
+                  <td style="font-size:13px;"><%= l.details %></td>
+                </tr>
+              <% }) } %>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<script src="/js/admin.js"></script>
+</body>
+</html>

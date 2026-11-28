@@ -162,8 +162,24 @@
           </div>
         </div>
 
-        <!-- Right: 8 Organized Information Sections -->
+        <!-- Right: Tabbed Profile (Overview | Payments | Bookings | Email History) -->
         <div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:18px;border-bottom:2px solid var(--border);padding-bottom:10px;" id="studentProfileTabs">
+            <button type="button" class="btn btn-sm <%= activeTab === 'overview' ? 'btn-primary' : 'btn-ghost' %> js-profile-tab" data-tab="overview">
+              <i class="fa-solid fa-user"></i> Overview
+            </button>
+            <button type="button" class="btn btn-sm <%= activeTab === 'payments' ? 'btn-primary' : 'btn-ghost' %> js-profile-tab" data-tab="payments">
+              <i class="fa-solid fa-receipt"></i> Payments (<%= payments ? payments.length : 0 %>)
+            </button>
+            <button type="button" class="btn btn-sm <%= activeTab === 'bookings' ? 'btn-primary' : 'btn-ghost' %> js-profile-tab" data-tab="bookings">
+              <i class="fa-solid fa-chair"></i> Bookings (<%= bookings ? bookings.length : 0 %>)
+            </button>
+            <button type="button" class="btn btn-sm <%= activeTab === 'emails' ? 'btn-primary' : 'btn-ghost' %> js-profile-tab" data-tab="emails">
+              <i class="fa-solid fa-envelope"></i> Email History (<%= emailLogs ? emailLogs.length : 0 %>)
+            </button>
+          </div>
+
+          <div class="js-tab-panel" id="tab-panel-overview" style="display:<%= activeTab === 'overview' ? 'block' : 'none' %>;">
 
           <!-- 1. Personal Information -->
           <div class="card mb-24">
@@ -273,6 +289,112 @@
                 <tr><td>Created At</td><td><%= new Date(student.createdAt).toLocaleString('en-IN') %></td></tr>
                 <tr><td>Last Updated</td><td><%= new Date(student.updatedAt).toLocaleString('en-IN') %></td></tr>
               </table>
+            </div>
+          </div>
+
+          </div><!-- /tab-panel-overview -->
+
+          <!-- Payments Tab -->
+          <div class="js-tab-panel" id="tab-panel-payments" style="display:<%= activeTab === 'payments' ? 'block' : 'none' %>;">
+            <div class="card">
+              <div class="card-header"><div class="card-title"><i class="fa-solid fa-receipt"></i> Payment History</div></div>
+              <div class="table-wrapper" style="border:none;">
+                <table class="table">
+                  <thead><tr><th>Date</th><th>Plan</th><th>Amount</th><th>Mode</th><th>Status</th><th>Reference</th></tr></thead>
+                  <tbody>
+                    <% if (!payments || payments.length === 0) { %>
+                      <tr><td colspan="6" style="text-align:center;padding:32px;color:var(--text-muted);">No payments recorded.</td></tr>
+                    <% } else { payments.forEach(p => { %>
+                      <tr>
+                        <td><%= new Date(p.paymentDate || p.cashPaymentDate || p.createdAt).toLocaleDateString('en-IN', {day:'2-digit',month:'short',year:'numeric'}) %></td>
+                        <td><%= p.planName || student.subscriptionPlan || 'Registration' %></td>
+                        <td><strong>₹<%= p.amount %></strong></td>
+                        <td style="text-transform:uppercase;"><%= p.paymentMethod %></td>
+                        <td><span class="badge <%= p.status === 'paid' ? 'badge-success' : (p.status === 'pending' ? 'badge-warning' : 'badge-danger') %>"><%= p.status %></span></td>
+                        <td style="font-family:monospace;font-size:12px;"><%= p.receiptNumber || p.paymentId || p.razorpayPaymentId || p.orderId || '-' %></td>
+                      </tr>
+                    <% }) } %>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <!-- Bookings Tab -->
+          <div class="js-tab-panel" id="tab-panel-bookings" style="display:<%= activeTab === 'bookings' ? 'block' : 'none' %>;">
+            <div class="card">
+              <div class="card-header"><div class="card-title"><i class="fa-solid fa-chair"></i> Booking History</div></div>
+              <div class="table-wrapper" style="border:none;">
+                <table class="table">
+                  <thead><tr><th>Booking ID</th><th>Seat</th><th>Plan</th><th>Start</th><th>End</th><th>Status</th></tr></thead>
+                  <tbody>
+                    <% if (!bookings || bookings.length === 0) { %>
+                      <tr><td colspan="6" style="text-align:center;padding:32px;color:var(--text-muted);">No seat bookings found.</td></tr>
+                    <% } else { bookings.forEach(b => { %>
+                      <tr>
+                        <td style="font-family:monospace;font-weight:700;"><%= b.bookingId %></td>
+                        <td><span class="badge badge-info">Seat <%= b.seatNumber %></span></td>
+                        <td><%= b.plan || '-' %></td>
+                        <td><%= new Date(b.startDate || b.bookingDate || b.createdAt).toLocaleDateString('en-IN', {day:'2-digit',month:'short',year:'numeric'}) %></td>
+                        <td><%= b.endDate ? new Date(b.endDate).toLocaleDateString('en-IN', {day:'2-digit',month:'short',year:'numeric'}) : '-' %></td>
+                        <td><span class="badge <%= b.status === 'active' ? 'badge-success' : (b.status === 'cancelled' ? 'badge-danger' : 'badge-gray') %>"><%= b.status %></span></td>
+                      </tr>
+                    <% }) } %>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <!-- Email History Tab (Part B.1) -->
+          <div class="js-tab-panel" id="tab-panel-emails" style="display:<%= activeTab === 'emails' ? 'block' : 'none' %>;">
+            <div class="card">
+              <div class="card-header" style="justify-content:space-between;flex-wrap:wrap;gap:10px;">
+                <div class="card-title"><i class="fa-solid fa-envelope"></i> Email History</div>
+                <button type="button" class="btn btn-primary btn-sm" onclick="resendEmail('<%= student._id %>', '<%= student.fullName %>', this)">
+                  <i class="fa-solid fa-paper-plane"></i> Resend Welcome Email
+                </button>
+              </div>
+              <div class="table-wrapper" style="border:none;">
+                <table class="table">
+                  <thead><tr><th>Time</th><th>Type</th><th>Trigger</th><th>Status</th><th>Attempts</th><th>Details / Error</th><th style="text-align:right;">Action</th></tr></thead>
+                  <tbody>
+                    <% if (!emailLogs || emailLogs.length === 0) { %>
+                      <tr><td colspan="7" style="text-align:center;padding:32px;color:var(--text-muted);">No emails recorded for this student yet.</td></tr>
+                    <% } else { emailLogs.forEach(log => { %>
+                      <tr>
+                        <td style="white-space:nowrap;font-size:12.5px;"><%= new Date(log.lastAttemptAt || log.createdAt).toLocaleString('en-IN', {day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}) %></td>
+                        <td><span class="badge badge-info"><%= log.emailType %></span></td>
+                        <td style="font-size:12.5px;"><%= log.triggerEvent %></td>
+                        <td>
+                          <% if (log.status === 'accepted') { %>
+                            <span class="badge badge-success">Accepted</span>
+                          <% } else if (log.status === 'failed') { %>
+                            <span class="badge badge-danger">Failed</span>
+                          <% } else { %>
+                            <span class="badge badge-warning"><%= log.status %></span>
+                          <% } %>
+                        </td>
+                        <td style="text-align:center;"><span class="badge badge-gray"><%= log.attemptCount || 1 %></span></td>
+                        <td style="max-width:260px;">
+                          <% if (log.status === 'accepted') { %>
+                            <span style="font-family:monospace;font-size:11.5px;color:#15803d;" title="<%= log.messageId || '' %>"><%= log.messageId || 'Accepted' %></span>
+                          <% } else if (log.errorInfo) { %>
+                            <span style="font-size:12px;color:#b91c1c;word-break:break-word;"><%= log.errorInfo %></span>
+                          <% } else { %>
+                            <span style="font-size:12px;color:var(--text-muted);">-</span>
+                          <% } %>
+                        </td>
+                        <td style="text-align:right;white-space:nowrap;">
+                          <button type="button" class="btn btn-sm <%= log.status === 'failed' ? 'btn-primary' : 'btn-ghost' %> js-retry-student-email" data-log-id="<%= log._id %>">
+                            <i class="fa-solid <%= log.status === 'failed' ? 'fa-rotate-right' : 'fa-envelope' %>"></i> <%= log.status === 'failed' ? 'Retry' : 'Resend' %>
+                          </button>
+                        </td>
+                      </tr>
+                    <% }) } %>
+                  </tbody>
+                </table>
+              </div>
             </div>
           </div>
 
@@ -501,6 +623,41 @@
   if (window.location.search.includes('edit=1') || window.location.hash === '#edit') {
     openEditStudentModal();
   }
+
+  document.querySelectorAll('.js-profile-tab').forEach((tabBtn) => {
+    tabBtn.addEventListener('click', () => {
+      const target = tabBtn.dataset.tab;
+      document.querySelectorAll('.js-profile-tab').forEach((b) => {
+        b.classList.toggle('btn-primary', b === tabBtn);
+        b.classList.toggle('btn-ghost', b !== tabBtn);
+      });
+      document.querySelectorAll('.js-tab-panel').forEach((p) => {
+        p.style.display = p.id === `tab-panel-${target}` ? 'block' : 'none';
+      });
+    });
+  });
+
+  document.querySelectorAll('.js-retry-student-email').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const logId = btn.dataset.logId;
+      btn.disabled = true;
+      const orig = btn.innerHTML;
+      btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Sending...';
+      try {
+        const res = await fetch(`/admin/emails/${logId}/retry`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+        });
+        const data = await res.json();
+        showToast((data.success ? '✅ ' : '❌ ') + (data.message || 'Done'), data.success ? 'success' : 'danger');
+        setTimeout(() => location.assign('/admin/students/<%= student._id %>?tab=emails'), 900);
+      } catch (err) {
+        showToast('❌ Error: ' + err.message, 'danger');
+        btn.disabled = false;
+        btn.innerHTML = orig;
+      }
+    });
+  });
 </script>
 </body>
 </html>

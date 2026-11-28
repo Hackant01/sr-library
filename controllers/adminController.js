@@ -4,8 +4,12 @@ const Payment = require('../models/Payment');
 const Seat = require('../models/Seat');
 const Booking = require('../models/Booking');
 const EmailLog = require('../models/EmailLog');
+const Plan = require('../models/Plan');
+const ActivityLog = require('../models/ActivityLog');
+const LibrarySettings = require('../models/LibrarySettings');
 const jwt = require('jsonwebtoken');
 const generateStudentId = require('../utils/generateStudentId');
+const { logActivity } = require('../services/activityService');
 const {
   sendWelcomeEmail,
   sendPaymentConfirmationEmail,
@@ -59,6 +63,15 @@ const postLogin = async (req, res) => {
     // Update last login
     admin.lastLogin = new Date();
     await admin.save({ validateBeforeSave: false });
+    await logActivity({
+      admin,
+      req,
+      action: 'admin_login',
+      entityType: 'admin',
+      entityId: admin._id,
+      entityLabel: admin.email,
+      details: `${admin.name} logged into the admin panel`,
+    });
 
     // Create JWT
     const token = jwt.sign({ id: admin._id, role: admin.role }, process.env.JWT_SECRET, {
@@ -87,6 +100,9 @@ const postLogout = (req, res) => {
 // ─── Dashboard ───────────────────────────────────────────────────────────────
 const getDashboard = async (req, res) => {
   try {
+    const existingStudentIds = await Student.find({ isDeleted: { $ne: true } }).distinct('_id');
+    const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+
     const [
       totalStudents,
       activeStudents,
@@ -95,28 +111,25 @@ const getDashboard = async (req, res) => {
       pendingCashStudents,
       recentStudents,
       paymentAggregation,
-      totalSeats,
-      availableSeats,
-      occupiedSeats,
-      maintenanceSeats,
+      seats,
       activeBookings,
       recentBookings,
+      rawFailedEmails,
     ] = await Promise.all([
-      Student.countDocuments(),
-      Student.countDocuments({ accountStatus: 'active' }),
-      Student.countDocuments({ paymentMethod: 'cash', paymentStatus: 'pending' }),
-      Student.countDocuments({ approvalStatus: 'pending' }),
-      Student.find({ paymentMethod: 'cash', paymentStatus: 'pending' })
+      Student.countDocuments({ isDeleted: { $ne: true } }),
+      Student.countDocuments({ isDeleted: { $ne: true }, accountStatus: 'active' }),
+      Student.countDocuments({ isDeleted: { $ne: true }, paymentMethod: 'cash', paymentStatus: 'pending' }),
+      Student.countDocuments({ isDeleted: { $ne: true }, approvalStatus: 'pending' }),
+      Student.find({ isDeleted: { $ne: true }, paymentMethod: 'cash', paymentStatus: 'pending' })
         .sort({ createdAt: -1 })
         .limit(10)
         .select('fullName email mobile studentId createdAt joiningDate paymentMethod paymentStatus approvalStatus accountStatus'),
-      Student.find()
+      Student.find({ isDeleted: { $ne: true } })
         .sort({ createdAt: -1 })
         .limit(10)
         .select('fullName email mobile studentId createdAt joiningDate paymentMethod paymentStatus approvalStatus accountStatus'),
-      // Dynamic revenue and payment counts from actual MongoDB Payment records where status = 'paid'
       Payment.aggregate([
-        { $match: { status: 'paid' } },
+        { $match: { status: 'paid', student: { $in: existingStudentIds } } },
         {
           $group: {
             _id: '$paymentMethod',
@@ -125,16 +138,32 @@ const getDashboard = async (req, res) => {
           },
         },
       ]),
-      Seat.countDocuments(),
-      Seat.countDocuments({ status: 'available' }),
-      Seat.countDocuments({ status: 'occupied' }),
-      Seat.countDocuments({ status: 'maintenance' }),
-      Booking.countDocuments({ status: 'active' }),
-      Booking.find()
+      Seat.find().select('seatNumber status currentBooking currentStudent').lean(),
+      Booking.countDocuments({ status: 'active', student: { $in: existingStudentIds } }),
+      Booking.find({ student: { $in: existingStudentIds } })
         .sort({ createdAt: -1 })
         .limit(8)
         .populate('seat student'),
+      EmailLog.find({ status: 'failed', createdAt: { $gte: sevenDaysAgo } })
+        .sort({ createdAt: -1 })
+        .limit(20)
+        .populate('student', '_id fullName studentId isDeleted')
+        .lean(),
     ]);
+
+    const existingIdSet = new Set(existingStudentIds.map(String));
+    const failedEmails7d = rawFailedEmails.filter((e) => {
+      if (e.student && e.student.isDeleted) return false;
+      if (e.student && e.student._id) return existingIdSet.has(String(e.student._id));
+      return !e.recipientEmail?.endsWith('@example.com');
+    });
+
+    const totalSeats = seats.length;
+    const lockedSeats = seats.filter((s) => s.status === 'locked' || s.status === 'maintenance').length;
+    const occupiedSeats = seats.filter(
+      (s) => s.status === 'occupied' && s.currentStudent && existingIdSet.has(String(s.currentStudent))
+    ).length;
+    const availableSeats = Math.max(0, totalSeats - lockedSeats - occupiedSeats);
 
     let onlineRevenue = 0;
     let onlinePayments = 0;
@@ -155,7 +184,7 @@ const getDashboard = async (req, res) => {
     const totalPaidRegistrations = onlinePayments + cashPayments;
 
     res.render('admin/dashboard', {
-      title: 'Admin Dashboard',
+      title: 'Dashboard',
       admin: req.admin,
       stats: {
         totalStudents,
@@ -171,12 +200,13 @@ const getDashboard = async (req, res) => {
         totalSeats,
         availableSeats,
         occupiedSeats,
-        maintenanceSeats,
+        maintenanceSeats: lockedSeats,
         activeBookings,
       },
       pendingCashStudents,
       recentStudents,
       recentBookings,
+      failedEmails7d,
       libraryName: process.env.LIBRARY_NAME || 'SR Library',
     });
   } catch (err) {
@@ -262,13 +292,27 @@ const getStudentDetail = async (req, res) => {
       return res.status(404).render('error', { message: 'Student not found', title: 'Not Found' });
     }
 
-    const payment = await Payment.findOne({ student: student._id }).populate('cashVerifiedBy', 'name email');
+    const emailQuery = [{ student: student._id }];
+    if (student.studentId) emailQuery.push({ studentId: student.studentId });
+    if (student.email) emailQuery.push({ recipientEmail: student.email.toLowerCase() });
+
+    const [payments, bookings, emailLogs] = await Promise.all([
+      Payment.find({ student: student._id }).populate('cashVerifiedBy', 'name email').sort({ createdAt: -1 }),
+      Booking.find({ student: student._id }).populate('seat').sort({ createdAt: -1 }),
+      EmailLog.find({ $or: emailQuery }).sort({ createdAt: -1 }).lean(),
+    ]);
+
+    const payment = payments[0] || null;
 
     res.render('admin/student-details', {
-      title: `Student - ${student.fullName}`,
+      title: `${student.fullName}`,
       admin: req.admin,
       student,
       payment,
+      payments,
+      bookings,
+      emailLogs,
+      activeTab: req.query.tab || 'overview',
       libraryName: process.env.LIBRARY_NAME || 'SR Library',
     });
   } catch (err) {
@@ -851,83 +895,8 @@ const updateStudent = async (req, res) => {
   }
 };
 
-// ─── Email Notifications Monitoring & Logs ──────────────────────────────────
+// ─── Email Backend Diagnostics & Retry ────────────────────────────────────────
 const escapeRegex = (str) => String(str || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
-const getEmailLogs = async (req, res) => {
-  try {
-    const page = Math.max(1, parseInt(req.query.page, 10) || 1);
-    const limit = parseInt(req.query.limit, 10) || 20;
-    const skip = (page - 1) * limit;
-    const search = (req.query.search || '').trim();
-    const status = req.query.status || '';
-    const emailType = req.query.type || '';
-
-    const query = {};
-    if (status) query.status = status;
-    if (emailType) query.emailType = emailType;
-    if (search) {
-      const rx = new RegExp(escapeRegex(search), 'i');
-      query.$or = [
-        { recipientEmail: rx },
-        { recipientName: rx },
-        { studentId: rx },
-        { subject: rx },
-      ];
-    }
-
-    const [
-      logs,
-      total,
-      totalEmails,
-      totalAccepted,
-      totalFailed,
-      totalSending,
-      totalQueued,
-      pendingCashPayments,
-      smtpStatus,
-    ] = await Promise.all([
-      EmailLog.find(query).sort({ createdAt: -1 }).skip(skip).limit(limit).populate('student', 'fullName studentId email mobile'),
-      EmailLog.countDocuments(query),
-      EmailLog.countDocuments(),
-      EmailLog.countDocuments({ status: 'accepted' }),
-      EmailLog.countDocuments({ status: 'failed' }),
-      EmailLog.countDocuments({ status: 'sending' }),
-      EmailLog.countDocuments({ status: 'queued' }),
-      Student.countDocuments({ paymentMethod: 'cash', paymentStatus: 'pending', isDeleted: { $ne: true } }),
-      verifyEmailConnection(),
-    ]);
-
-    const totalPages = Math.ceil(total / limit);
-
-    res.render('admin/emails', {
-      title: 'Email Notifications & Logs',
-      admin: req.admin,
-      logs,
-      total,
-      page,
-      totalPages,
-      limit,
-      search,
-      status,
-      emailType,
-      pendingCount: pendingCashPayments,
-      stats: {
-        totalEmails,
-        totalAccepted,
-        totalFailed,
-        totalSending,
-        totalQueued,
-      },
-      smtpStatus,
-      isConfigured: smtpStatus.verified,
-      libraryName: process.env.LIBRARY_NAME || 'SR Library',
-    });
-  } catch (err) {
-    console.error('Get email logs error:', err);
-    res.status(500).render('error', { title: 'Error', message: 'Failed to load email notification logs' });
-  }
-};
 
 // ─── Verify SMTP Connection (Live transporter.verify()) ─────────────────────
 const verifySmtp = async (req, res) => {
@@ -1225,13 +1194,94 @@ const getSeatsApi = async (req, res) => {
   }
 };
 
-// ─── Admin Profile ────────────────────────────────────────────────────────────
-const getProfile = (req, res) => {
-  res.render('admin/profile', {
-    title: 'Admin Profile',
-    admin: req.admin,
-    libraryName: process.env.LIBRARY_NAME || 'SR Library',
-  });
+// ─── Plans, Reports, Activity Log, Settings ──────────────────────────────────
+const getPlansPage = async (req, res) => {
+  try {
+    const plans = await Plan.find({ isArchived: { $ne: true } }).sort({ durationDays: 1, price: 1 }).lean();
+    res.render('admin/plans', {
+      title: 'Plans & Packages',
+      admin: req.admin,
+      plans,
+      libraryName: process.env.LIBRARY_NAME || 'SR Library',
+    });
+  } catch (err) {
+    console.error('Get plans error:', err);
+    res.status(500).render('error', { title: 'Error', message: 'Failed to load plans' });
+  }
+};
+
+const getReportsPage = async (req, res) => {
+  try {
+    res.render('admin/reports', {
+      title: 'Reports',
+      admin: req.admin,
+      libraryName: process.env.LIBRARY_NAME || 'SR Library',
+    });
+  } catch (err) {
+    res.status(500).render('error', { title: 'Error', message: 'Failed to load reports' });
+  }
+};
+
+const getActivityLogPage = async (req, res) => {
+  try {
+    const logs = await ActivityLog.find().sort({ createdAt: -1 }).limit(50).lean();
+    res.render('admin/activity-log', {
+      title: 'Activity Log',
+      admin: req.admin,
+      logs,
+      libraryName: process.env.LIBRARY_NAME || 'SR Library',
+    });
+  } catch (err) {
+    res.status(500).render('error', { title: 'Error', message: 'Failed to load activity log' });
+  }
+};
+
+const getSettingsPage = async (req, res) => {
+  try {
+    const [settings, emailStatus, admins] = await Promise.all([
+      LibrarySettings.getSettings(),
+      verifyEmailConnection(),
+      Admin.find().select('-password').sort({ createdAt: 1 }).lean(),
+    ]);
+
+    res.render('admin/settings', {
+      title: 'Settings',
+      admin: req.admin,
+      settings,
+      emailStatus,
+      admins,
+      libraryName: settings.libraryName || process.env.LIBRARY_NAME || 'SR Library',
+    });
+  } catch (err) {
+    console.error('Get settings error:', err);
+    res.status(500).render('error', { title: 'Error', message: 'Failed to load settings' });
+  }
+};
+
+const updateEmailToggles = async (req, res) => {
+  try {
+    const settings = await LibrarySettings.getSettings();
+    settings.emailToggles = {
+      welcomeEmail: Boolean(req.body.welcomeEmail),
+      paymentReceiptEmail: Boolean(req.body.paymentReceiptEmail),
+      expiryReminderEmail: Boolean(req.body.expiryReminderEmail),
+    };
+    settings.updatedBy = req.admin._id;
+    await settings.save();
+
+    await logActivity({
+      req,
+      action: 'settings_updated',
+      entityType: 'settings',
+      entityId: settings._id,
+      entityLabel: 'Email Notification Toggles',
+      details: `Welcome: ${settings.emailToggles.welcomeEmail}, Receipt: ${settings.emailToggles.paymentReceiptEmail}, Expiry Reminder: ${settings.emailToggles.expiryReminderEmail}`,
+    });
+
+    res.json({ success: true, message: 'Email notification preferences updated.', emailToggles: settings.emailToggles });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Failed to update email preferences: ' + err.message });
+  }
 };
 
 module.exports = {
@@ -1253,7 +1303,6 @@ module.exports = {
   resendEmail,
   updateStudent,
   getStudentJson,
-  getEmailLogs,
   verifySmtp,
   sendTestEmailAdmin,
   triggerExpiryReminders,
@@ -1263,5 +1312,9 @@ module.exports = {
   getBookings,
   cancelBooking,
   getSeatsApi,
-  getProfile,
+  getPlansPage,
+  getReportsPage,
+  getActivityLogPage,
+  getSettingsPage,
+  updateEmailToggles,
 };

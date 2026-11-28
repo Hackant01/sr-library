@@ -158,7 +158,7 @@ const studentSchema = new mongoose.Schema(
     },
     accountStatus: {
       type: String,
-      enum: ['pending', 'active', 'inactive', 'rejected'],
+      enum: ['pending', 'active', 'inactive', 'rejected', 'expired', 'archived'],
       default: 'pending',
     },
     emailStatus: {
@@ -169,6 +169,41 @@ const studentSchema = new mongoose.Schema(
     paymentId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Payment',
+      default: null,
+    },
+    planId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Plan',
+      default: null,
+    },
+    planStartDate: {
+      type: Date,
+      default: null,
+    },
+    planEndDate: {
+      type: Date,
+      default: null,
+    },
+    totalFee: {
+      type: Number,
+      default: 150,
+    },
+    notes: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    isDeleted: {
+      type: Boolean,
+      default: false,
+    },
+    deletedAt: {
+      type: Date,
+      default: null,
+    },
+    deletedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Admin',
       default: null,
     },
   },

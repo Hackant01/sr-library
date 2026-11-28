@@ -42,9 +42,11 @@ const startServer = async () => {
   // ─── Connect to MongoDB ───────────────────────────────────────────────────
   await connectDB();
 
-  // ─── Initialize Study Seats ───────────────────────────────────────────────
+  // ─── Initialize Study Seats & Default Plans ───────────────────────────────
   const initSeats = require('./utils/initSeats');
   await initSeats();
+  const initPlans = require('./utils/initPlans');
+  await initPlans();
 
   // ─── Plan Expiry Reminder Scheduler (3 days before expiry) ───────────────
   if (process.env.NODE_ENV !== 'test') {

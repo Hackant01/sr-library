@@ -37,9 +37,22 @@ const bookingSchema = new mongoose.Schema(
       type: Date,
       default: Date.now,
     },
+    startDate: {
+      type: Date,
+      default: Date.now,
+    },
+    endDate: {
+      type: Date,
+      default: null,
+    },
     slot: {
       type: String,
       default: 'Full Day (6:00 AM - 11:00 PM)',
+    },
+    planId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Plan',
+      default: null,
     },
     plan: {
       type: String,
@@ -60,7 +73,7 @@ const bookingSchema = new mongoose.Schema(
     },
     status: {
       type: String,
-      enum: ['active', 'completed', 'cancelled'],
+      enum: ['active', 'expired', 'completed', 'cancelled'],
       default: 'active',
     },
     notes: {

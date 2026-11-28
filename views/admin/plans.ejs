@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Plans &amp; Packages | <%= libraryName %> Admin</title>
+  <link rel="stylesheet" href="/css/style.css" />
+  <link rel="stylesheet" href="/css/responsive.css" />
+  <link rel="stylesheet" href="/css/admin.css" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+</head>
+<body>
+<div class="admin-wrapper">
+  <%- include('./partials/sidebar', { currentPage: 'plans' }) %>
+  <div class="admin-main">
+    <div class="admin-topbar">
+      <button class="admin-sidebar-toggle" onclick="toggleSidebar()"><i class="fa-solid fa-bars"></i></button>
+      <div class="admin-topbar-title">Plans &amp; Packages</div>
+      <div style="font-size:13px;color:var(--text-muted);"><%= plans.length %> Plans</div>
+    </div>
+    <div class="admin-content">
+      <div class="card">
+        <div class="card-header"><div class="card-title"><i class="fa-solid fa-layer-group"></i> Active Library Plans</div></div>
+        <div class="table-wrapper" style="border:none;">
+          <table class="table">
+            <thead><tr><th>Plan Name</th><th>Duration</th><th>Price</th><th>Seat Type</th><th>Status</th></tr></thead>
+            <tbody>
+              <% plans.forEach(p => { %>
+                <tr>
+                  <td><strong><%= p.name %></strong></td>
+                  <td><%= p.durationLabel || (p.durationDays + ' Days') %></td>
+                  <td><strong style="color:#15803d;">₹<%= p.price %></strong></td>
+                  <td style="text-transform:capitalize;"><%= (p.seatType || 'all').replace('_', ' ') %></td>
+                  <td><span class="badge <%= p.isActive ? 'badge-success' : 'badge-gray' %>"><%= p.isActive ? 'Active' : 'Inactive' %></span></td>
+                </tr>
+              <% }) %>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<script src="/js/admin.js"></script>
+</body>
+</html>

@@ -17,7 +17,7 @@
 
     <a href="/admin/dashboard" class="sidebar-link <%= typeof currentPage !== 'undefined' && currentPage === 'dashboard' ? 'active' : '' %>">
       <span class="sidebar-link-icon"><i class="fa-solid fa-gauge-high"></i></span>
-      Overview
+      Dashboard
     </a>
 
     <a href="/admin/students" class="sidebar-link <%= typeof currentPage !== 'undefined' && currentPage === 'students' ? 'active' : '' %>">
@@ -27,7 +27,7 @@
 
     <a href="/admin/seats" class="sidebar-link <%= typeof currentPage !== 'undefined' && currentPage === 'seats' ? 'active' : '' %>">
       <span class="sidebar-link-icon"><i class="fa-solid fa-chair"></i></span>
-      Seat Management
+      Seats
     </a>
 
     <a href="/admin/bookings" class="sidebar-link <%= typeof currentPage !== 'undefined' && currentPage === 'bookings' ? 'active' : '' %>">
@@ -35,27 +35,32 @@
       Bookings
     </a>
 
-    <a href="/admin/students?payment=pending" class="sidebar-link <%= typeof currentPage !== 'undefined' && currentPage === 'pending-payments' ? 'active' : '' %>">
-      <span class="sidebar-link-icon"><i class="fa-solid fa-clock-rotate-left"></i></span>
-      Pending Payments
-      <% if (typeof pendingCount !== 'undefined' && pendingCount > 0) { %>
-        <span class="sidebar-badge"><%= pendingCount %></span>
-      <% } %>
-    </a>
-
     <a href="/admin/payments" class="sidebar-link <%= typeof currentPage !== 'undefined' && currentPage === 'payments' ? 'active' : '' %>">
       <span class="sidebar-link-icon"><i class="fa-solid fa-credit-card"></i></span>
       Payments
+      <% if (typeof pendingCount !== 'undefined' && pendingCount > 0) { %>
+        <span class="sidebar-badge" style="background:#ef4444;color:#ffffff;"><%= pendingCount %></span>
+      <% } %>
     </a>
 
-    <a href="/admin/emails" class="sidebar-link <%= typeof currentPage !== 'undefined' && currentPage === 'emails' ? 'active' : '' %>">
-      <span class="sidebar-link-icon"><i class="fa-solid fa-envelope-circle-check"></i></span>
-      Email Notifications
+    <a href="/admin/plans" class="sidebar-link <%= typeof currentPage !== 'undefined' && currentPage === 'plans' ? 'active' : '' %>">
+      <span class="sidebar-link-icon"><i class="fa-solid fa-layer-group"></i></span>
+      Plans &amp; Packages
+    </a>
+
+    <a href="/admin/reports" class="sidebar-link <%= typeof currentPage !== 'undefined' && currentPage === 'reports' ? 'active' : '' %>">
+      <span class="sidebar-link-icon"><i class="fa-solid fa-chart-line"></i></span>
+      Reports
+    </a>
+
+    <a href="/admin/activity-log" class="sidebar-link <%= typeof currentPage !== 'undefined' && currentPage === 'activity-log' ? 'active' : '' %>">
+      <span class="sidebar-link-icon"><i class="fa-solid fa-clock-rotate-left"></i></span>
+      Activity Log
     </a>
 
     <div class="sidebar-section-label">System</div>
 
-    <a href="/admin/profile" class="sidebar-link <%= typeof currentPage !== 'undefined' && currentPage === 'profile' ? 'active' : '' %>">
+    <a href="/admin/settings" class="sidebar-link <%= typeof currentPage !== 'undefined' && currentPage === 'settings' ? 'active' : '' %>">
       <span class="sidebar-link-icon"><i class="fa-solid fa-sliders"></i></span>
       Settings
     </a>
@@ -73,7 +78,7 @@
       <div class="sidebar-user-avatar"><%= admin && admin.name ? admin.name.charAt(0).toUpperCase() : 'A' %></div>
       <div class="sidebar-user-info">
         <div class="sidebar-user-name"><%= admin && admin.name ? admin.name : 'Administrator' %></div>
-        <div class="sidebar-user-role"><%= admin && admin.role ? admin.role : 'Admin' %></div>
+        <div class="sidebar-user-role"><%= admin && admin.role === 'superadmin' ? 'Super Admin' : 'Staff' %></div>
       </div>
     </div>
   </div>
