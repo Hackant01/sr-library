@@ -135,7 +135,7 @@
             <i class="fa-solid fa-triangle-exclamation"></i> <%= smtpStatus.badgeText || 'Not configured' %>
           <% } %>
         </span>
-        <button type="button" id="verifySmtpBtn" class="btn btn-ghost btn-sm" onclick="verifySmtpConnection(this)" title="Run live provider health check">
+        <button type="button" id="verifySmtpBtn" class="btn btn-ghost btn-sm" title="Run live provider health check">
           <i class="fa-solid fa-plug-circle-check"></i> Check Provider
         </button>
       </div>
@@ -178,7 +178,7 @@
             </div>
           </div>
 
-          <form id="sendTestEmailForm" onsubmit="handleSendTestEmail(event)" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;flex:1;justify-content:flex-end;min-width:260px;">
+          <form id="sendTestEmailForm" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;flex:1;justify-content:flex-end;min-width:260px;">
             <input
               type="email"
               id="testEmailRecipient"
@@ -190,11 +190,12 @@
             <button type="submit" id="sendTestEmailBtn" class="btn btn-primary btn-sm" style="padding:10px 16px;">
               <i class="fa-solid fa-paper-plane"></i> Send Test Email
             </button>
-            <button type="button" id="runRemindersBtn" class="btn btn-ghost btn-sm" onclick="triggerExpiryReminders(this)" style="padding:10px 14px;" title="Check and send 3-day plan expiry reminders">
+            <button type="button" id="runRemindersBtn" class="btn btn-ghost btn-sm" style="padding:10px 14px;" title="Check and send 3-day plan expiry reminders">
               <i class="fa-solid fa-bell"></i> Run Expiry Reminders
             </button>
           </form>
         </div>
+        <div id="testEmailFeedback" style="display:none;margin-top:12px;padding:10px 14px;border-radius:8px;font-size:13px;font-weight:600;"></div>
       </div>
 
       <!-- Metric Stats Cards -->
@@ -390,7 +391,7 @@
                           <span class="email-error-text" title="<%= log.errorInfo %>">
                             <i class="fa-solid fa-triangle-exclamation"></i> <%= log.errorInfo %>
                           </span>
-                          <button type="button" class="btn btn-ghost btn-sm" style="padding:2px 7px;font-size:11px;flex-shrink:0;" onclick="toggleErrorDetail('<%= log._id %>')">
+                          <button type="button" class="btn btn-ghost btn-sm js-toggle-error" data-log-id="<%= log._id %>" style="padding:2px 7px;font-size:11px;flex-shrink:0;">
                             View Error
                           </button>
                         </div>
@@ -403,8 +404,8 @@
                       <% if (log.status === 'failed' || log.status === 'queued') { %>
                         <button
                           type="button"
-                          class="btn btn-sm btn-primary"
-                          onclick="retryEmail('<%= log._id %>', this)"
+                          class="btn btn-sm btn-primary js-retry-email"
+                          data-log-id="<%= log._id %>"
                           style="font-size:12px;padding:6px 12px;"
                           title="Retry Email Send"
                         >
@@ -413,8 +414,8 @@
                       <% } else { %>
                         <button
                           type="button"
-                          class="btn btn-sm btn-ghost"
-                          onclick="retryEmail('<%= log._id %>', this)"
+                          class="btn btn-sm btn-ghost js-retry-email"
+                          data-log-id="<%= log._id %>"
                           style="font-size:12px;padding:6px 12px;"
                           title="Resend Email"
                         >
@@ -433,7 +434,7 @@
                           </div>
                           <div class="error-detail-box"><%= log.errorInfo %></div>
                         </div>
-                        <button type="button" class="btn btn-ghost btn-sm" onclick="toggleErrorDetail('<%= log._id %>')" style="padding:4px 8px;font-size:11px;">Close</button>
+                        <button type="button" class="btn btn-ghost btn-sm js-toggle-error" data-log-id="<%= log._id %>" style="padding:4px 8px;font-size:11px;">Close</button>
                       </div>
                     </td>
                   </tr>
@@ -527,6 +528,16 @@
     }
   }
 
+  function showTestFeedback(msg, ok) {
+    const box = document.getElementById('testEmailFeedback');
+    if (!box) return;
+    box.style.display = 'block';
+    box.style.background = ok ? '#dcfce7' : '#fee2e2';
+    box.style.color = ok ? '#15803d' : '#991b1b';
+    box.style.border = ok ? '1px solid #bbf7d0' : '1px solid #fecaca';
+    box.textContent = msg;
+  }
+
   async function handleSendTestEmail(e) {
     e.preventDefault();
     const btn = document.getElementById('sendTestEmailBtn');
@@ -549,13 +560,18 @@
       }
       const data = await res.json();
       if (data.success) {
-        showToast('✅ ' + data.message, 'success');
-        setTimeout(() => location.reload(), 900);
-      } else {
-        showToast('❌ ' + (data.message || 'Test email failed'), 'danger');
+        const msg = '✅ ' + data.message + (data.messageId ? ` (Message ID: ${data.messageId})` : '');
+        showTestFeedback(msg, true);
+        showToast(msg, 'success');
         setTimeout(() => location.reload(), 1400);
+      } else {
+        const msg = '❌ ' + (data.message || 'Test email failed');
+        showTestFeedback(msg, false);
+        showToast(msg, 'danger');
+        setTimeout(() => location.reload(), 2200);
       }
     } catch (err) {
+      showTestFeedback('❌ Server error: ' + err.message, false);
       showToast('❌ Server error: ' + err.message, 'danger');
     } finally {
       btn.disabled = false;
@@ -580,14 +596,17 @@
       }
       const data = await res.json();
       if (data.success) {
+        showTestFeedback('✅ ' + data.message, true);
         showToast('✅ ' + data.message, 'success');
         if (data.summary && (data.summary.sent > 0 || data.summary.failed > 0)) {
-          setTimeout(() => location.reload(), 1000);
+          setTimeout(() => location.reload(), 1200);
         }
       } else {
+        showTestFeedback('❌ ' + (data.message || 'Failed to check reminders'), false);
         showToast('❌ ' + (data.message || 'Failed to check reminders'), 'danger');
       }
     } catch (err) {
+      showTestFeedback('❌ Error: ' + err.message, false);
       showToast('❌ Error: ' + err.message, 'danger');
     } finally {
       if (btn) {
@@ -617,10 +636,10 @@
       const data = await res.json();
       if (data.success) {
         showToast('✅ ' + (data.message || 'Email sent successfully!'), 'success');
-        setTimeout(() => location.reload(), 800);
+        setTimeout(() => location.reload(), 900);
       } else {
         showToast('❌ ' + (data.message || 'Retry failed'), 'danger');
-        setTimeout(() => location.reload(), 1200);
+        setTimeout(() => location.reload(), 1600);
       }
     } catch (err) {
       showToast('❌ Server error: ' + err.message, 'danger');
@@ -630,6 +649,31 @@
       }
     }
   }
+
+  document.addEventListener('DOMContentLoaded', () => {
+    const verifyBtn = document.getElementById('verifySmtpBtn');
+    if (verifyBtn) {
+      verifyBtn.addEventListener('click', () => verifySmtpConnection(verifyBtn));
+    }
+
+    const testForm = document.getElementById('sendTestEmailForm');
+    if (testForm) {
+      testForm.addEventListener('submit', handleSendTestEmail);
+    }
+
+    const remBtn = document.getElementById('runRemindersBtn');
+    if (remBtn) {
+      remBtn.addEventListener('click', () => triggerExpiryReminders(remBtn));
+    }
+
+    document.querySelectorAll('.js-toggle-error').forEach((btn) => {
+      btn.addEventListener('click', () => toggleErrorDetail(btn.dataset.logId));
+    });
+
+    document.querySelectorAll('.js-retry-email').forEach((btn) => {
+      btn.addEventListener('click', () => retryEmail(btn.dataset.logId, btn));
+    });
+  });
 </script>
 </body>
 </html>
