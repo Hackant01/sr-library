@@ -128,15 +128,15 @@
       <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
         <span id="smtpStatusBadge" class="smtp-pill <%= smtpStatus.verified ? 'smtp-pill-ok' : (smtpStatus.configured ? 'smtp-pill-fail' : 'smtp-pill-warn') %>" title="<%= smtpStatus.message %>">
           <% if (smtpStatus.verified) { %>
-            <i class="fa-solid fa-circle-check"></i> SMTP Verified (<%= smtpStatus.host %>:<%= smtpStatus.port %>)
+            <i class="fa-solid fa-circle-check"></i> <%= smtpStatus.badgeText || 'Brevo: Connected' %>
           <% } else if (smtpStatus.configured) { %>
-            <i class="fa-solid fa-circle-xmark"></i> SMTP Connection Failed
+            <i class="fa-solid fa-circle-xmark"></i> <%= smtpStatus.badgeText || 'Provider Error' %>
           <% } else { %>
-            <i class="fa-solid fa-triangle-exclamation"></i> SMTP Not Configured
+            <i class="fa-solid fa-triangle-exclamation"></i> <%= smtpStatus.badgeText || 'Not configured' %>
           <% } %>
         </span>
-        <button type="button" id="verifySmtpBtn" class="btn btn-ghost btn-sm" onclick="verifySmtpConnection(this)" title="Run live transporter.verify() check">
-          <i class="fa-solid fa-plug-circle-check"></i> Verify SMTP
+        <button type="button" id="verifySmtpBtn" class="btn btn-ghost btn-sm" onclick="verifySmtpConnection(this)" title="Run live provider health check">
+          <i class="fa-solid fa-plug-circle-check"></i> Check Provider
         </button>
       </div>
     </div>
@@ -144,16 +144,20 @@
     <!-- Content -->
     <div class="admin-content">
 
-      <!-- Real-time SMTP Status Banner when not verified -->
+      <!-- Real-time Provider Status Banner when not verified -->
       <div id="smtpBanner" style="display:<%= smtpStatus.verified ? 'none' : 'flex' %>;background:<%= smtpStatus.configured ? '#fef2f2' : '#fffbeb' %>;border:1px solid <%= smtpStatus.configured ? '#fecaca' : '#fde68a' %>;border-left:4px solid <%= smtpStatus.configured ? '#dc2626' : '#f59e0b' %>;border-radius:10px;padding:16px 20px;margin-bottom:20px;align-items:flex-start;gap:14px;">
         <span style="font-size:22px;color:<%= smtpStatus.configured ? '#dc2626' : '#d97706' %>;line-height:1;margin-top:2px;">
           <i class="fa-solid <%= smtpStatus.configured ? 'fa-circle-xmark' : 'fa-triangle-exclamation' %>"></i>
         </span>
         <div style="font-size:13.5px;color:<%= smtpStatus.configured ? '#991b1b' : '#92400e' %>;line-height:1.55;">
-          <strong id="smtpBannerTitle"><%= smtpStatus.configured ? 'SMTP Verification Failed (transporter.verify())' : 'SMTP Credentials Not Configured' %></strong>
+          <strong id="smtpBannerTitle"><%= smtpStatus.configured ? (smtpStatus.provider === 'brevo' ? 'Brevo API Connection Error' : 'SMTP Verification Failed') : (smtpStatus.provider === 'brevo' ? 'Brevo Not Configured' : 'SMTP Credentials Not Configured') %></strong>
           <div id="smtpBannerMsg" style="margin-top:4px;word-break:break-word;"><%= smtpStatus.message %></div>
           <div style="margin-top:6px;font-size:12.5px;opacity:0.9;">
-            Set <code>SMTP_HOST</code>, <code>SMTP_PORT</code>, <code>SMTP_USER</code>, <code>SMTP_PASS</code> (16-char Gmail App Password), and <code>SMTP_FROM</code> in <code>.env</code> or your hosting environment variables, then restart the server and click <strong>Verify SMTP</strong>.
+            <% if (smtpStatus.provider === 'brevo') { %>
+              Ensure <code>EMAIL_PROVIDER=brevo</code>, <code>BREVO_API_KEY</code>, <code>EMAIL_FROM</code>, <code>EMAIL_FROM_NAME</code>, and <code>EMAIL_REPLY_TO</code> are set in environment variables, then click <strong>Check Provider</strong>.
+            <% } else { %>
+              Set <code>SMTP_HOST</code>, <code>SMTP_PORT</code>, <code>SMTP_USER</code>, <code>SMTP_PASS</code>, and <code>SMTP_FROM</code> in <code>.env</code> or your hosting environment variables, then click <strong>Check Provider</strong>.
+            <% } %>
           </div>
         </div>
       </div>
@@ -163,10 +167,14 @@
         <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:16px;">
           <div>
             <div style="font-size:15px;font-weight:700;color:var(--primary);display:flex;align-items:center;gap:8px;">
-              <i class="fa-solid fa-paper-plane"></i> SMTP Diagnostics &amp; Test Dispatch
+              <i class="fa-solid fa-paper-plane"></i> Email Diagnostics &amp; Test Dispatch
             </div>
             <div style="font-size:12.5px;color:var(--text-muted);margin-top:3px;">
-              Send a live test email through <strong><%= smtpStatus.host %>:<%= smtpStatus.port %></strong> or trigger the 3-day plan expiry reminder check.
+              <% if (smtpStatus.provider === 'brevo') { %>
+                Active Provider: <strong>Brevo HTTPS API</strong> &bull; Sender: <strong><%= smtpStatus.fromEmail || 'noreply@srlibrary.co.in' %></strong>
+              <% } else { %>
+                Active Provider: <strong>SMTP (<%= smtpStatus.host %>:<%= smtpStatus.port %>)</strong>
+              <% } %>
             </div>
           </div>
 
@@ -175,8 +183,8 @@
               type="email"
               id="testEmailRecipient"
               class="form-control"
-              placeholder="Recipient email (defaults to SMTP user)"
-              value="<%= smtpStatus.user || (admin && admin.email) || '' %>"
+              placeholder="Recipient email address"
+              value="<%= smtpStatus.replyTo || smtpStatus.user || (admin && admin.email) || 'srselfstudyzone@gmail.com' %>"
               style="max-width:290px;padding:9px 12px;font-size:13.5px;"
             />
             <button type="submit" id="sendTestEmailBtn" class="btn btn-primary btn-sm" style="padding:10px 16px;">
@@ -421,7 +429,7 @@
                       <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;">
                         <div>
                           <div style="font-size:11.5px;font-weight:700;text-transform:uppercase;color:#991b1b;margin-bottom:4px;">
-                            Full SMTP Error Details (<%= log.subject %>)
+                            Full Provider Error Details (<%= log.subject %>)
                           </div>
                           <div class="error-detail-box"><%= log.errorInfo %></div>
                         </div>
@@ -490,31 +498,31 @@
 
       if (data.success && st.verified) {
         badge.className = 'smtp-pill smtp-pill-ok';
-        badge.innerHTML = `<i class="fa-solid fa-circle-check"></i> SMTP Verified (${st.host}:${st.port})`;
+        badge.innerHTML = `<i class="fa-solid fa-circle-check"></i> ${st.badgeText || 'Brevo: Connected'}`;
         badge.title = st.message;
         if (banner) banner.style.display = 'none';
         showToast('✅ ' + st.message, 'success');
       } else {
         badge.className = st.configured ? 'smtp-pill smtp-pill-fail' : 'smtp-pill smtp-pill-warn';
         badge.innerHTML = st.configured
-          ? '<i class="fa-solid fa-circle-xmark"></i> SMTP Connection Failed'
-          : '<i class="fa-solid fa-triangle-exclamation"></i> SMTP Not Configured';
+          ? `<i class="fa-solid fa-circle-xmark"></i> ${st.badgeText || 'Provider Error'}`
+          : `<i class="fa-solid fa-triangle-exclamation"></i> ${st.badgeText || 'Not configured'}`;
         badge.title = st.message || data.message;
         if (banner) {
           banner.style.display = 'flex';
           document.getElementById('smtpBannerTitle').textContent = st.configured
-            ? 'SMTP Verification Failed (transporter.verify())'
-            : 'SMTP Credentials Not Configured';
+            ? (st.provider === 'brevo' ? 'Brevo API Connection Error' : 'SMTP Verification Failed')
+            : (st.provider === 'brevo' ? 'Brevo Not Configured' : 'SMTP Credentials Not Configured');
           document.getElementById('smtpBannerMsg').textContent = st.message || data.message;
         }
         showToast('❌ ' + (st.message || data.message), 'danger');
       }
     } catch (err) {
-      showToast('❌ Network error verifying SMTP: ' + err.message, 'danger');
+      showToast('❌ Network error checking email provider: ' + err.message, 'danger');
     } finally {
       if (btn) {
         btn.disabled = false;
-        btn.innerHTML = btn.dataset.origHtml || '<i class="fa-solid fa-plug-circle-check"></i> Verify SMTP';
+        btn.innerHTML = btn.dataset.origHtml || '<i class="fa-solid fa-plug-circle-check"></i> Check Provider';
       }
     }
   }

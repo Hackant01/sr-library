@@ -705,7 +705,7 @@ const resendEmail = async (req, res) => {
       return res.status(503).json({
         success: false,
         notConfigured: true,
-        message: emailResult.message || 'SMTP email service is not configured (SMTP_USER / SMTP_PASS or EMAIL_USER / EMAIL_PASSWORD).',
+        message: emailResult.message || 'Email provider is not configured (BREVO_API_KEY or SMTP credentials missing).',
       });
     }
 

@@ -29,7 +29,7 @@ A full-stack, production-ready **Library Management System** built with **Node.j
 - **Frontend**: EJS Templating Engine, Vanilla CSS3, JavaScript ES6+
 - **Authentication**: JWT (Admin) & Express Session (Student)
 - **Payment Gateway**: Razorpay Node SDK
-- **Email Service**: Nodemailer (SMTP / Gmail)
+- **Email Service**: Brevo HTTPS API (`POST https://api.brevo.com/v3/smtp/email`) with optional Nodemailer SMTP fallback
 - **Security**: Helmet, express-rate-limit, cookie-parser, bcryptjs
 
 ---
@@ -134,26 +134,45 @@ library-management-system/
    JWT_SECRET=your_jwt_secret_key
    SESSION_SECRET=your_session_secret
 
-   # SMTP Email Configuration (preferred)
-   SMTP_HOST=smtp.gmail.com
-   SMTP_PORT=587
-   SMTP_USER=your_email@gmail.com
-   SMTP_PASS=your_16_char_gmail_app_password
-   SMTP_FROM="SR Library Management <your_email@gmail.com>"
+   # Email Provider: Brevo HTTPS API (Default - works on Render free tier)
+   EMAIL_PROVIDER=brevo
+   BREVO_API_KEY=your_brevo_v3_api_key
+   EMAIL_FROM=noreply@srlibrary.co.in
+   EMAIL_FROM_NAME=SR Library
+   EMAIL_REPLY_TO=srselfstudyzone@gmail.com
+
+   # Optional Legacy SMTP Fallback (only when EMAIL_PROVIDER=smtp)
+   # SMTP_HOST=smtp.gmail.com
+   # SMTP_PORT=587
+   # SMTP_USER=your_email@gmail.com
+   # SMTP_PASS=your_16_char_gmail_app_password
+   # SMTP_FROM="SR Library Management <your_email@gmail.com>"
 
    RAZORPAY_KEY_ID=your_razorpay_key_id
    RAZORPAY_KEY_SECRET=your_razorpay_key_secret
    BASE_URL=http://localhost:5000
    LIBRARY_NAME=SR Library
    ```
-   *(Legacy aliases `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_USER`, `EMAIL_PASSWORD`, `EMAIL_FROM`, `EMAIL_FROM_NAME` are also supported as fallbacks.)*
 
-### Gmail App Password Setup (Required for SMTP)
-Google blocks regular account passwords for SMTP. To send live emails via Gmail:
-1. Open your Google Account settings: **Manage your Google Account → Security**.
-2. Enable **2-Step Verification** (App Passwords are unavailable without 2FA).
-3. Go to **App Passwords** (`https://myaccount.google.com/apppasswords`), create a new app password (e.g., named `SR Library`), and copy the 16-character password.
-4. Paste it into `.env` (or your hosting provider's environment variables) as `SMTP_PASS` (spaces are automatically stripped), restart the server, and click **Verify SMTP** / **Send Test Email** in **Admin → Email Notifications**.
+### Brevo HTTPS API Setup (Recommended for Render)
+Render's free tier blocks outbound SMTP ports (`25`, `465`, `587`), so SR Library uses Brevo's HTTPS transactional API (`https://api.brevo.com/v3/smtp/email`) over port `443`:
+1. Create or log in to your **Brevo** account.
+2. Go to **Senders, Domains & Dedicated IPs → Domains**, add `srlibrary.co.in`, and verify the DNS records (DKIM / SPF / DMARC).
+3. Add and verify your sender address (e.g., `noreply@srlibrary.co.in`).
+4. Go to **SMTP & API → API Keys → Generate a new API key** (v3).
+5. Add these environment variables to `.env` (local) and **Render → Environment**:
+   - `EMAIL_PROVIDER=brevo`
+   - `BREVO_API_KEY=<your-brevo-api-key>`
+   - `EMAIL_FROM=noreply@srlibrary.co.in`
+   - `EMAIL_FROM_NAME=SR Library`
+   - `EMAIL_REPLY_TO=srselfstudyzone@gmail.com`
+6. Open **Admin → Email Notifications** and verify the status badge shows **Brevo: Connected**, then click **Send Test Email**.
+
+### Optional: Gmail App Password Setup (Only if `EMAIL_PROVIDER=smtp`)
+If running on a host that allows outbound SMTP ports and you set `EMAIL_PROVIDER=smtp`:
+1. Enable **2-Step Verification** on your Google Account.
+2. Generate a 16-character password at **App Passwords** (`https://myaccount.google.com/apppasswords`).
+3. Set `EMAIL_PROVIDER=smtp`, `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=587`, `SMTP_USER`, `SMTP_PASS`, and `SMTP_FROM` in `.env`.
 
 4. **Seed Super Admin Account**:
    ```bash

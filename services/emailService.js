@@ -1,35 +1,19 @@
-const nodemailer = require('nodemailer');
 const EmailLog = require('../models/EmailLog');
-const { getSmtpConfig } = require('../config/env');
+const { getEmailConfig } = require('../config/env');
+const {
+  sendEmail,
+  verifyProviderConnection,
+  createSmtpTransporter,
+} = require('./emailProvider');
 
-const isEmailConfigured = () => getSmtpConfig().isConfigured;
+const isEmailConfigured = () => getEmailConfig().isConfigured;
 
 const getSenderAddress = () => {
-  const cfg = getSmtpConfig();
-  return cfg.from || `"${cfg.fromName}" <${cfg.user || 'srselfstudyzone@gmail.com'}>`;
+  const cfg = getEmailConfig();
+  return cfg.from || `"${cfg.fromName}" <${cfg.fromEmail || 'noreply@srlibrary.co.in'}>`;
 };
 
-const getReplyToAddress = () => getSmtpConfig().replyTo;
-
-const createTransporter = () => {
-  const cfg = getSmtpConfig();
-  return nodemailer.createTransport({
-    host: cfg.host,
-    port: cfg.port,
-    secure: cfg.secure, // true for 465 (SSL), false for 587 (STARTTLS)
-    requireTLS: !cfg.secure,
-    auth: {
-      user: cfg.user,
-      pass: cfg.pass,
-    },
-    tls: {
-      rejectUnauthorized: false,
-    },
-    connectionTimeout: 15000,
-    greetingTimeout: 15000,
-    socketTimeout: 20000,
-  });
-};
+const createTransporter = () => createSmtpTransporter(getEmailConfig());
 
 const formatDate = (d) => {
   try {
@@ -51,21 +35,9 @@ const escapeHtml = (val) =>
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
 
-const formatSmtpError = (err) => {
-  if (!err) return 'Unknown SMTP error';
-  const parts = [];
-  if (err.code) parts.push(`[${err.code}]`);
-  if (err.responseCode) parts.push(`(SMTP ${err.responseCode})`);
-  parts.push(err.message || 'SMTP send error');
-  if (err.response && !String(err.message || '').includes(err.response)) {
-    parts.push(`— ${err.response}`);
-  }
-  return parts.join(' ');
-};
-
 /**
- * Core helper that creates or updates an EmailLog and dispatches the email safely.
- * Never throws on SMTP failure so the caller's main action never crashes.
+ * Core helper that creates or updates an EmailLog and dispatches via active email provider (Brevo default, SMTP optional).
+ * Never throws on provider failure so caller's main action (registration, Mark Cash Paid, etc.) never crashes.
  */
 const dispatchAndLogEmail = async ({
   existingLog = null,
@@ -81,8 +53,9 @@ const dispatchAndLogEmail = async ({
   attachments = [],
   meta = {},
 }) => {
-  const cfg = getSmtpConfig();
+  const cfg = getEmailConfig();
   const cleanEmail = String(recipientEmail || '').toLowerCase().trim();
+  const cleanName = student?.fullName || recipientName || 'Student';
 
   if (!cleanEmail) {
     return { success: false, message: 'Recipient email address is missing.' };
@@ -90,27 +63,26 @@ const dispatchAndLogEmail = async ({
 
   let emailLog = existingLog;
   try {
+    const mergedMeta = { ...(emailLog?.meta || {}), ...meta, provider: cfg.provider };
     if (emailLog) {
       emailLog.attemptCount = (emailLog.attemptCount || 0) + 1;
       emailLog.lastAttemptAt = new Date();
       emailLog.status = 'sending';
       emailLog.subject = subject;
-      if (meta && Object.keys(meta).length > 0) {
-        emailLog.meta = { ...(emailLog.meta || {}), ...meta };
-      }
+      emailLog.meta = mergedMeta;
     } else {
       emailLog = new EmailLog({
         student: student?._id || null,
         studentId: student?.studentId || studentId || '',
         recipientEmail: cleanEmail,
-        recipientName: student?.fullName || recipientName || 'Student',
+        recipientName: cleanName,
         emailType,
         triggerEvent,
         subject,
         status: 'sending',
         attemptCount: 1,
         lastAttemptAt: new Date(),
-        meta,
+        meta: mergedMeta,
       });
     }
     await emailLog.save();
@@ -118,82 +90,53 @@ const dispatchAndLogEmail = async ({
     console.error('❌ [EmailService] Failed to save initial EmailLog:', logErr.message);
   }
 
-  if (!cfg.isConfigured) {
-    const missing = [];
-    if (!cfg.user) missing.push('SMTP_USER');
-    if (!cfg.pass) missing.push('SMTP_PASS');
-    const errorMsg = `SMTP credentials not configured in .env or environment (${missing.join(', ') || 'SMTP_USER / SMTP_PASS'}). Set up a Gmail App Password to enable live email sending.`;
-    console.warn(`⚠️ [EmailService] ${errorMsg}`);
+  const result = await sendEmail({
+    to: cleanEmail,
+    toName: cleanName,
+    subject,
+    text,
+    html,
+    attachments,
+  });
 
-    if (emailLog) {
-      emailLog.status = 'failed';
-      emailLog.errorInfo = errorMsg;
-      emailLog.lastAttemptAt = new Date();
-      await emailLog.save().catch(() => {});
-    }
-
-    return {
-      success: false,
-      notConfigured: true,
-      emailLogId: emailLog?._id || null,
-      message: errorMsg,
-      error: errorMsg,
-    };
-  }
-
-  try {
-    const transporter = createTransporter();
-    const mailOptions = {
-      from: getSenderAddress(),
-      to: cleanEmail,
-      replyTo: getReplyToAddress(),
-      subject,
-      text,
-      html,
-    };
-    if (Array.isArray(attachments) && attachments.length > 0) {
-      mailOptions.attachments = attachments;
-    }
-
-    const info = await transporter.sendMail(mailOptions);
-    console.log(`✉️ [EmailService] ${emailType} accepted for ${cleanEmail} (MessageId: ${info.messageId})`);
-
+  if (result.success) {
+    console.log(`✉️ [EmailService:${result.provider}] ${emailType} accepted for ${cleanEmail} (MessageId: ${result.messageId})`);
     if (emailLog) {
       emailLog.status = 'accepted';
-      emailLog.messageId = info.messageId || 'accepted-by-smtp';
+      emailLog.messageId = result.messageId || `accepted-by-${result.provider}`;
       emailLog.errorInfo = null;
       emailLog.lastAttemptAt = new Date();
       await emailLog.save().catch(() => {});
     }
-
     return {
       success: true,
-      messageId: info.messageId,
+      provider: result.provider,
+      messageId: result.messageId,
       emailLogId: emailLog?._id || null,
-      message: `Email accepted by SMTP provider for ${cleanEmail}`,
-    };
-  } catch (err) {
-    const fullError = formatSmtpError(err);
-    console.error(`❌ [EmailService] ${emailType} failed for ${cleanEmail}:`, fullError);
-
-    if (emailLog) {
-      emailLog.status = 'failed';
-      emailLog.errorInfo = fullError;
-      emailLog.lastAttemptAt = new Date();
-      await emailLog.save().catch(() => {});
-    }
-
-    return {
-      success: false,
-      error: fullError,
-      emailLogId: emailLog?._id || null,
-      message: `Email sending failed: ${fullError}`,
+      message: result.message,
     };
   }
+
+  console.error(`❌ [EmailService:${result.provider || cfg.provider}] ${emailType} failed for ${cleanEmail}:`, result.error || result.message);
+  if (emailLog) {
+    emailLog.status = 'failed';
+    emailLog.errorInfo = result.error || result.message || 'Email delivery failed';
+    emailLog.lastAttemptAt = new Date();
+    await emailLog.save().catch(() => {});
+  }
+
+  return {
+    success: false,
+    notConfigured: Boolean(result.notConfigured),
+    provider: result.provider || cfg.provider,
+    error: result.error || result.message,
+    emailLogId: emailLog?._id || null,
+    message: result.message,
+  };
 };
 
 const buildWelcomeContent = (student) => {
-  const { libraryName } = getSmtpConfig();
+  const { libraryName } = getEmailConfig();
   const subject = `Welcome to ${libraryName} | Your Student ID`;
   const regDateStr = formatDate(student.registrationDate || student.createdAt);
   const isPaid = student.paymentStatus === 'paid';
@@ -273,7 +216,7 @@ ${libraryName} Team
 };
 
 const buildPaymentContent = (student, payment) => {
-  const { libraryName } = getSmtpConfig();
+  const { libraryName } = getEmailConfig();
   const subject = `Payment Receipt — ${libraryName}`;
   const amountStr = `₹${payment.amount || 150}`;
   const methodStr = payment.paymentMethod === 'cash' ? 'Cash at Library Desk' : 'Online (Gateway / UPI)';
@@ -341,7 +284,7 @@ ${libraryName} Team
 };
 
 const buildExpiryReminderContent = (student, planDetails = {}) => {
-  const { libraryName } = getSmtpConfig();
+  const { libraryName } = getEmailConfig();
   const planName = planDetails.planName || student.subscriptionPlan || 'Study Plan';
   const endDateStr = formatDate(planDetails.endDate);
   const daysLeft = planDetails.daysRemaining !== undefined ? planDetails.daysRemaining : 3;
@@ -392,9 +335,6 @@ ${libraryName} Team (+91 8103485288)
   return { subject, text, html };
 };
 
-/**
- * 1. AUTOMATIC WELCOME & STUDENT ID EMAIL
- */
 const sendWelcomeEmail = async (student, options = {}) => {
   if (!student || !student.email) {
     return { success: false, message: 'Invalid student or missing email address.' };
@@ -445,9 +385,6 @@ const sendWelcomeEmail = async (student, options = {}) => {
   });
 };
 
-/**
- * 2. AUTOMATIC PAYMENT CONFIRMATION / RECEIPT EMAIL
- */
 const sendPaymentConfirmationEmail = async (student, payment, options = {}) => {
   if (!student || !student.email) {
     return { success: false, message: 'Invalid student or missing email address.' };
@@ -500,9 +437,6 @@ const sendPaymentConfirmationEmail = async (student, payment, options = {}) => {
   });
 };
 
-/**
- * 3. PLAN EXPIRY REMINDER EMAIL (3 days before)
- */
 const sendPlanExpiryReminderEmail = async (student, planDetails = {}, options = {}) => {
   if (!student || !student.email) {
     return { success: false, message: 'Invalid student or missing email address.' };
@@ -531,14 +465,11 @@ const sendPlanExpiryReminderEmail = async (student, planDetails = {}, options = 
   });
 };
 
-/**
- * 4. REJECTION EMAIL
- */
 const sendRejectionEmail = async (student, reason = '', options = {}) => {
   if (!student || !student.email) {
     return { success: false, message: 'Invalid student or missing email address.' };
   }
-  const { libraryName } = getSmtpConfig();
+  const { libraryName } = getEmailConfig();
   const subject = `Registration Application Update — ${libraryName}`;
   const cleanReason = reason || 'Application did not meet verification criteria.';
   const html = `
@@ -567,9 +498,6 @@ const sendRejectionEmail = async (student, reason = '', options = {}) => {
   });
 };
 
-/**
- * 5. RETRY / RESEND EMAIL LOG (Updates the exact log record in place)
- */
 const retryEmailLog = async (logId) => {
   const log = await EmailLog.findById(logId).populate('student');
   if (!log) {
@@ -646,7 +574,7 @@ const retryEmailLog = async (logId) => {
     return sendTestEmail(log.recipientEmail, { existingLog: log, triggerEvent: 'retry' });
   }
 
-  const { libraryName } = getSmtpConfig();
+  const { libraryName } = getEmailConfig();
   return dispatchAndLogEmail({
     existingLog: log,
     student: log.student || null,
@@ -665,79 +593,38 @@ const sendStudentIdEmail = async (student) => {
   return sendWelcomeEmail(student, { triggerEvent: 'admin_resend', forceResend: true });
 };
 
-/**
- * 6. REAL LIVE SMTP CONNECTION VERIFICATION (transporter.verify())
- */
-const verifyEmailConnection = async () => {
-  const cfg = getSmtpConfig();
-  if (!cfg.isConfigured) {
-    return {
-      configured: false,
-      verified: false,
-      host: cfg.host,
-      port: cfg.port,
-      user: cfg.user,
-      from: cfg.from,
-      message: 'SMTP credentials not configured in environment (SMTP_USER / SMTP_PASS or EMAIL_USER / EMAIL_PASSWORD).',
-      checkedAt: new Date().toISOString(),
-    };
-  }
-  try {
-    const transporter = createTransporter();
-    await transporter.verify();
-    return {
-      configured: true,
-      verified: true,
-      host: cfg.host,
-      port: cfg.port,
-      user: cfg.user,
-      from: cfg.from,
-      message: `SMTP connection verified successfully (${cfg.host}:${cfg.port}).`,
-      checkedAt: new Date().toISOString(),
-    };
-  } catch (err) {
-    const fullError = formatSmtpError(err);
-    return {
-      configured: true,
-      verified: false,
-      host: cfg.host,
-      port: cfg.port,
-      user: cfg.user,
-      from: cfg.from,
-      errorCode: err.code || err.responseCode || null,
-      message: `SMTP connection failed: ${fullError}`,
-      checkedAt: new Date().toISOString(),
-    };
-  }
-};
+const verifyEmailConnection = async () => verifyProviderConnection();
 
-/**
- * 7. SEND TEST EMAIL (Logged in EmailLog so admin can audit & retry)
- */
 const sendTestEmail = async (recipientEmail, options = {}) => {
-  const cfg = getSmtpConfig();
-  const targetEmail = (recipientEmail || cfg.user || 'srselfstudyzone@gmail.com').trim();
-  const subject = `SMTP Test Email — ${cfg.libraryName}`;
+  const cfg = getEmailConfig();
+  const targetEmail = (recipientEmail || cfg.replyTo || cfg.smtp.user || cfg.fromEmail || 'srselfstudyzone@gmail.com').trim();
+  const subject = `Email Provider Test (${cfg.provider.toUpperCase()}) — ${cfg.libraryName}`;
   const timestamp = new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
+
+  const providerDesc =
+    cfg.provider === 'brevo'
+      ? 'Brevo HTTPS API (https://api.brevo.com/v3/smtp/email)'
+      : `SMTP (${cfg.smtp.host}:${cfg.smtp.port})`;
 
   const text = `Hello,
 
-This is a real test email confirming that SMTP is correctly configured with ${cfg.libraryName} using ${cfg.host} on port ${cfg.port}.
+This is a real test email confirming that email delivery is correctly configured for ${cfg.libraryName} using ${providerDesc}.
 
 Timestamp: ${timestamp} IST
 Sender: ${getSenderAddress()}
+Reply-To: ${cfg.replyTo || 'Not set'}
 Recipient: ${targetEmail}
 `;
 
   const html = `
     <div style="font-family:sans-serif;max-width:550px;margin:20px auto;border:1px solid #e2e8f0;border-radius:12px;padding:24px;background:#ffffff;">
-      <h2 style="color:#1e3a8a;margin-top:0;">SMTP Test Successful</h2>
-      <p>This is a real test email confirming that SMTP is operating properly with <strong>${escapeHtml(cfg.libraryName)}</strong>.</p>
+      <h2 style="color:#1e3a8a;margin-top:0;">Email Test Successful</h2>
+      <p>This is a real test email confirming that <strong>${escapeHtml(providerDesc)}</strong> is working properly with <strong>${escapeHtml(cfg.libraryName)}</strong>.</p>
       <div style="background:#eff6ff;border-left:4px solid #3b82f6;padding:12px;margin:16px 0;font-size:14px;color:#1e293b;">
         <strong>Configuration Details:</strong><br/>
-        &bull; Host: <code>${escapeHtml(cfg.host)}</code><br/>
-        &bull; Port: <code>${escapeHtml(cfg.port)} (${cfg.secure ? 'SSL' : 'STARTTLS'})</code><br/>
-        &bull; From: <code>${escapeHtml(getSenderAddress())}</code><br/>
+        &bull; Provider: <code>${escapeHtml(cfg.provider.toUpperCase())}</code><br/>
+        &bull; Sender: <code>${escapeHtml(getSenderAddress())}</code><br/>
+        &bull; Reply-To: <code>${escapeHtml(cfg.replyTo || 'N/A')}</code><br/>
         &bull; Sent to: <code>${escapeHtml(targetEmail)}</code><br/>
         &bull; Timestamp: <code>${escapeHtml(timestamp)} IST</code>
       </div>
@@ -748,13 +635,13 @@ Recipient: ${targetEmail}
   return dispatchAndLogEmail({
     existingLog: options.existingLog || null,
     recipientEmail: targetEmail,
-    recipientName: 'Admin SMTP Test',
+    recipientName: 'Admin Email Test',
     emailType: 'custom',
     triggerEvent: options.triggerEvent || 'admin_test',
     subject,
     text,
     html,
-    meta: { isTest: true, host: cfg.host, port: cfg.port },
+    meta: { isTest: true, provider: cfg.provider, sender: cfg.fromEmail },
   });
 };
 
