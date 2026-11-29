@@ -17,7 +17,7 @@
   <div class="admin-main">
     <!-- Topbar -->
     <div class="admin-topbar">
-      <button class="admin-sidebar-toggle" id="sidebarToggle" onclick="toggleSidebar()"><i class="fa-solid fa-bars"></i></button>
+      <button class="admin-sidebar-toggle" id="sidebarToggle"><i class="fa-solid fa-bars"></i></button>
       <div class="admin-topbar-title">Dashboard</div>
       <div style="display:flex;align-items:center;gap:12px;">
         <span style="font-size:13px;color:var(--text-muted);">
@@ -265,8 +265,9 @@
                     <i class="fa-solid fa-eye"></i> View
                   </a>
                   <button
-                    class="btn btn-success btn-sm"
-                    onclick="openCashModal('<%= s._id %>', '<%= s.fullName %>')"
+                    class="btn btn-success btn-sm dash-cash-btn"
+                    data-id="<%= s._id %>"
+                    data-name="<%= s.fullName %>"
                     title="Mark Cash Payment Received"
                     style="background:#059669;border:none;font-weight:700;"
                   >
@@ -333,5 +334,16 @@
 <div class="toast-container" id="toastContainer"></div>
 
 <script src="/js/admin.js"></script>
+<script>
+  document.addEventListener('DOMContentLoaded', function () {
+    document.querySelectorAll('.dash-cash-btn').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        if (typeof openCashModal === 'function') {
+          openCashModal(btn.dataset.id, btn.dataset.name);
+        }
+      });
+    });
+  });
+</script>
 </body>
 </html>

@@ -15,13 +15,13 @@
 
   <div class="admin-main">
     <div class="admin-topbar">
-      <button class="admin-sidebar-toggle" onclick="toggleSidebar()" aria-label="Toggle Sidebar"><i class="fa-solid fa-bars"></i></button>
+      <button class="admin-sidebar-toggle" aria-label="Toggle Sidebar"><i class="fa-solid fa-bars"></i></button>
       <div class="admin-topbar-title">
         <a href="/admin/students" style="color:var(--text-muted);font-weight:400;">Students</a>
         &nbsp;/&nbsp; <%= student.fullName %>
       </div>
       <div style="display:flex;gap:10px;flex-wrap:wrap;">
-        <button type="button" onclick="openEditStudentModal()" class="btn btn-primary btn-sm" style="background:#2563eb;display:inline-flex;align-items:center;gap:6px;">
+        <button type="button" id="topEditStudentBtn" class="btn btn-primary btn-sm" style="background:#2563eb;display:inline-flex;align-items:center;gap:6px;">
           <i class="fa-solid fa-pen-to-square"></i> Edit Student
         </button>
         <a href="/admin/students/<%= student._id %>/print" target="_blank" class="btn btn-ghost btn-sm" style="border:1px solid var(--border);display:inline-flex;align-items:center;gap:6px;">
@@ -45,7 +45,7 @@
           </div>
         </div>
         <div style="display:flex;gap:10px;">
-          <button class="btn btn-success" onclick="openCashModal('<%= student._id %>', '<%= student.fullName %>')" style="background:#059669;border:none;padding:10px 20px;font-weight:700;display:inline-flex;align-items:center;gap:6px;">
+          <button type="button" id="bannerCashPaidBtn" class="btn btn-success" style="background:#059669;border:none;padding:10px 20px;font-weight:700;display:inline-flex;align-items:center;gap:6px;">
             <i class="fa-solid fa-check"></i> Mark Cash Paid &amp; Activate
           </button>
         </div>
@@ -61,7 +61,7 @@
             </div>
           </div>
         </div>
-        <button class="btn btn-success" onclick="activateStudent('<%= student._id %>','<%= student.fullName %>', this)" style="background:#10b981;border:none;display:inline-flex;align-items:center;gap:6px;">
+        <button type="button" id="bannerActivateBtn" class="btn btn-success" style="background:#10b981;border:none;display:inline-flex;align-items:center;gap:6px;">
           <i class="fa-solid fa-play"></i> Activate Account
         </button>
       </div>
@@ -79,8 +79,8 @@
           </div>
         </div>
         <div style="display:flex;gap:10px;">
-          <button class="btn btn-sm btn-ghost" onclick="resendEmail('<%= student._id %>','<%= student.fullName %>', this)" style="color:#fff;border-color:rgba(255,255,255,0.5);display:inline-flex;align-items:center;gap:6px;"><i class="fa-solid fa-envelope"></i> Resend Email</button>
-          <button class="btn btn-sm btn-warning" onclick="deactivateStudent('<%= student._id %>','<%= student.fullName %>', this)" style="display:inline-flex;align-items:center;gap:6px;"><i class="fa-solid fa-pause"></i> Deactivate</button>
+          <button type="button" id="bannerResendBtn" class="btn btn-sm btn-ghost" style="color:#fff;border-color:rgba(255,255,255,0.5);display:inline-flex;align-items:center;gap:6px;"><i class="fa-solid fa-envelope"></i> Resend Email</button>
+          <button type="button" id="bannerDeactivateBtn" class="btn btn-sm btn-warning" style="display:inline-flex;align-items:center;gap:6px;"><i class="fa-solid fa-pause"></i> Deactivate</button>
         </div>
       </div>
       <% } %>
@@ -127,7 +127,7 @@
 
             <!-- Action Buttons Grid -->
             <div class="action-buttons-grid" style="display:flex;flex-direction:column;gap:8px;">
-              <button type="button" onclick="openEditStudentModal()" class="btn btn-primary btn-block" style="background:#2563eb;color:#fff;font-weight:700;display:flex;align-items:center;justify-content:center;gap:6px;">
+              <button type="button" id="detailOpenEditBtn" class="btn btn-primary btn-block" style="background:#2563eb;color:#fff;font-weight:700;display:flex;align-items:center;justify-content:center;gap:6px;">
                 <i class="fa-solid fa-pen-to-square"></i> Edit Student
               </button>
 
@@ -136,27 +136,31 @@
               </a>
 
               <% if (student.paymentMethod === 'cash' && student.paymentStatus === 'pending') { %>
-                <button class="btn btn-success btn-block" onclick="openCashModal('<%= student._id %>', '<%= student.fullName %>')" style="background:#059669;color:#fff;font-weight:700;display:flex;align-items:center;justify-content:center;gap:6px;">
+                <button type="button" id="detailCashPaidBtn" class="btn btn-success btn-block" style="background:#059669;color:#fff;font-weight:700;display:flex;align-items:center;justify-content:center;gap:6px;">
                   <i class="fa-solid fa-money-bill-wave"></i> Mark Cash Payment Received
                 </button>
               <% } %>
 
               <% if (student.accountStatus === 'active') { %>
-                <button class="btn btn-warning btn-block" id="detail-toggle-btn" onclick="deactivateStudent('<%= student._id %>','<%= student.fullName %>', this)" style="display:flex;align-items:center;justify-content:center;gap:6px;">
+                <button type="button" class="btn btn-warning btn-block" id="detail-toggle-btn" data-action="deactivate" style="display:flex;align-items:center;justify-content:center;gap:6px;">
                   <i class="fa-solid fa-pause"></i> Deactivate Account
                 </button>
               <% } else { %>
-                <button class="btn btn-success btn-block" id="detail-toggle-btn" onclick="activateStudent('<%= student._id %>','<%= student.fullName %>', this)" style="display:flex;align-items:center;justify-content:center;gap:6px;">
+                <button type="button" class="btn btn-success btn-block" id="detail-toggle-btn" data-action="activate" style="display:flex;align-items:center;justify-content:center;gap:6px;">
                   <i class="fa-solid fa-play"></i> Activate Account
                 </button>
               <% } %>
 
-              <button class="btn btn-ghost btn-block" onclick="resendEmail('<%= student._id %>','<%= student.fullName %>', this)" style="display:flex;align-items:center;justify-content:center;gap:6px;">
+              <button type="button" id="detailResendEmailBtn" class="btn btn-ghost btn-block" style="display:flex;align-items:center;justify-content:center;gap:6px;">
                 <i class="fa-solid fa-envelope"></i> <%= student.emailStatus === 'sent' ? 'Resend Confirmation Email' : 'Send Confirmation Email' %>
               </button>
 
-              <button class="btn btn-danger btn-block" onclick="confirmDeleteStudent('<%= student._id %>', '<%= student.fullName %>')" style="display:flex;align-items:center;justify-content:center;gap:6px;">
-                <i class="fa-solid fa-trash"></i> Delete Student
+              <button type="button" id="detailResetPwdBtn" class="btn btn-ghost btn-block" style="display:flex;align-items:center;justify-content:center;gap:6px;">
+                <i class="fa-solid fa-key"></i> Reset Password
+              </button>
+
+              <button type="button" id="detailDeleteBtn" class="btn btn-danger btn-block" style="display:flex;align-items:center;justify-content:center;gap:6px;">
+                <i class="fa-solid fa-trash"></i> Delete / Archive
               </button>
             </div>
           </div>
@@ -351,7 +355,7 @@
             <div class="card">
               <div class="card-header" style="justify-content:space-between;flex-wrap:wrap;gap:10px;">
                 <div class="card-title"><i class="fa-solid fa-envelope"></i> Email History</div>
-                <button type="button" class="btn btn-primary btn-sm" onclick="resendEmail('<%= student._id %>', '<%= student.fullName %>', this)">
+                <button type="button" id="emailTabResendBtn" class="btn btn-primary btn-sm">
                   <i class="fa-solid fa-paper-plane"></i> Resend Welcome Email
                 </button>
               </div>
@@ -404,67 +408,43 @@
   </div>
 </div>
 
-<!-- Edit Student Modal -->
-<div id="editStudentModal" style="position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(15,23,42,0.65);backdrop-filter:blur(4px);z-index:99999;display:none;align-items:center;justify-content:center;padding:16px;">
-  <div style="background:#ffffff;border-radius:18px;max-width:680px;width:100%;max-height:90vh;overflow-y:auto;box-shadow:var(--shadow-xl);border:1px solid var(--border);">
-    
-    <div style="background:linear-gradient(135deg, #0d1b6e 0%, #1a237e 100%);color:#fff;padding:20px 24px;display:flex;align-items:center;justify-content:space-between;border-top-left-radius:17px;border-top-right-radius:17px;position:sticky;top:0;z-index:10;">
+<!-- Edit Student Modal (All Part 1 Fields) -->
+<div id="editStudentModal" style="position:fixed;inset:0;background:rgba(15,23,42,0.65);backdrop-filter:blur(4px);z-index:99999;display:none;align-items:center;justify-content:center;padding:16px;">
+  <div style="background:#ffffff;border-radius:18px;max-width:720px;width:100%;max-height:92vh;overflow-y:auto;box-shadow:var(--shadow-xl);border:1px solid var(--border);">
+
+    <div style="background:linear-gradient(135deg, #0d1b6e 0%, #1a237e 100%);color:#fff;padding:18px 24px;display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:10;">
       <div style="display:flex;align-items:center;gap:12px;">
-        <span style="font-size:22px;"><i class="fa-solid fa-user-pen"></i></span>
+        <span style="font-size:20px;"><i class="fa-solid fa-user-pen"></i></span>
         <div>
-          <h3 style="margin:0;font-size:18px;font-weight:700;color:#fff;">Edit Student Registration</h3>
-          <div style="font-size:12px;color:rgba(255,255,255,0.85);margin-top:2px;">Editing details for: <strong><%= student.fullName %></strong></div>
+          <h3 style="margin:0;font-size:17px;font-weight:700;color:#fff;">Edit Student</h3>
+          <div style="font-size:12px;color:rgba(255,255,255,0.85);">Updating: <strong><%= student.fullName %></strong> (<%= student.studentId || 'Pending' %>)</div>
         </div>
       </div>
-      <button type="button" onclick="closeEditStudentModal()" style="background:rgba(255,255,255,0.15);border:none;color:#fff;width:32px;height:32px;border-radius:8px;cursor:pointer;font-size:18px;display:flex;align-items:center;justify-content:center;">&times;</button>
+      <button type="button" id="closeDetailEditX" style="background:rgba(255,255,255,0.15);border:none;color:#fff;width:32px;height:32px;border-radius:8px;cursor:pointer;font-size:18px;">&times;</button>
     </div>
 
-    <!-- Error Alert Box -->
     <div id="editStudentError" style="display:none;background:#fef2f2;border-left:4px solid #ef4444;color:#991b1b;padding:12px 18px;margin:16px 24px 0;border-radius:8px;font-size:13.5px;"></div>
 
-    <form id="editStudentForm" onsubmit="saveStudentEdit(event)" style="padding:24px;">
-      
-      <!-- Read-only Student ID Banner -->
-      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:12px 16px;margin-bottom:18px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">
+    <form id="editStudentForm" novalidate style="padding:22px 24px;">
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;">
         <div>
-          <span style="font-size:11px;text-transform:uppercase;letter-spacing:1px;color:#64748b;font-weight:700;display:block;">Assigned Student ID</span>
-          <strong style="font-family:monospace;font-size:17px;color:var(--primary);letter-spacing:1px;"><%= student.studentId || 'LIB (Pending)' %></strong>
-        </div>
-        <span class="badge badge-gray" style="font-size:11.5px;padding:5px 10px;">
-          <i class="fa-solid fa-lock"></i> Permanent ID (Read-only)
-        </span>
-      </div>
-
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;">
-        
-        <div>
-          <label style="display:block;font-size:12.5px;font-weight:600;margin-bottom:6px;">Full Name *</label>
-          <input type="text" name="fullName" class="form-control" value="<%= student.fullName %>" required style="width:100%;padding:9px 12px;border:1px solid var(--border);border-radius:8px;font-size:13.5px;" />
+          <label style="display:block;font-size:12.5px;font-weight:600;margin-bottom:5px;">Full Name *</label>
+          <input type="text" name="fullName" id="detailEdit_fullName" class="form-control" value="<%= student.fullName %>" required />
         </div>
 
         <div>
-          <label style="display:block;font-size:12.5px;font-weight:600;margin-bottom:6px;">Parent / Guardian Name *</label>
-          <input type="text" name="parentName" class="form-control" value="<%= student.parentName %>" required style="width:100%;padding:9px 12px;border:1px solid var(--border);border-radius:8px;font-size:13.5px;" />
+          <label style="display:block;font-size:12.5px;font-weight:600;margin-bottom:5px;">Mobile Number * (10 digits)</label>
+          <input type="tel" name="mobile" id="detailEdit_mobile" class="form-control" value="<%= student.mobile %>" maxlength="10" required />
         </div>
 
         <div>
-          <label style="display:block;font-size:12.5px;font-weight:600;margin-bottom:6px;">Mobile Number * (10 digits)</label>
-          <input type="tel" name="mobile" class="form-control" value="<%= student.mobile %>" required pattern="[0-9]{10}" maxlength="10" placeholder="10-digit number" style="width:100%;padding:9px 12px;border:1px solid var(--border);border-radius:8px;font-size:13.5px;" />
+          <label style="display:block;font-size:12.5px;font-weight:600;margin-bottom:5px;">Email Address *</label>
+          <input type="email" name="email" id="detailEdit_email" class="form-control" value="<%= student.email %>" required />
         </div>
 
         <div>
-          <label style="display:block;font-size:12.5px;font-weight:600;margin-bottom:6px;">Email Address *</label>
-          <input type="email" name="email" class="form-control" value="<%= student.email %>" required style="width:100%;padding:9px 12px;border:1px solid var(--border);border-radius:8px;font-size:13.5px;" />
-        </div>
-
-        <div>
-          <label style="display:block;font-size:12.5px;font-weight:600;margin-bottom:6px;">Date of Birth</label>
-          <input type="date" name="dateOfBirth" class="form-control" value="<%= student.dateOfBirth ? new Date(student.dateOfBirth).toISOString().split('T')[0] : '' %>" style="width:100%;padding:9px 12px;border:1px solid var(--border);border-radius:8px;font-size:13.5px;" />
-        </div>
-
-        <div>
-          <label style="display:block;font-size:12.5px;font-weight:600;margin-bottom:6px;">Gender</label>
-          <select name="gender" class="form-control" style="width:100%;padding:9px 12px;border:1px solid var(--border);border-radius:8px;font-size:13.5px;background:#fff;">
+          <label style="display:block;font-size:12.5px;font-weight:600;margin-bottom:5px;">Gender</label>
+          <select name="gender" class="form-control">
             <option value="male" <%= student.gender === 'male' ? 'selected' : '' %>>Male</option>
             <option value="female" <%= student.gender === 'female' ? 'selected' : '' %>>Female</option>
             <option value="other" <%= student.gender === 'other' ? 'selected' : '' %>>Other</option>
@@ -472,74 +452,86 @@
         </div>
 
         <div style="grid-column:1/-1;">
-          <label style="display:block;font-size:12.5px;font-weight:600;margin-bottom:6px;">Residential Address</label>
-          <input type="text" name="address" class="form-control" value="<%= student.address %>" style="width:100%;padding:9px 12px;border:1px solid var(--border);border-radius:8px;font-size:13.5px;" />
+          <label style="display:block;font-size:12.5px;font-weight:600;margin-bottom:5px;">Address</label>
+          <input type="text" name="address" class="form-control" value="<%= student.address || '' %>" />
         </div>
 
         <div>
-          <label style="display:block;font-size:12.5px;font-weight:600;margin-bottom:6px;">Emergency Contact</label>
-          <input type="tel" name="emergencyContact" class="form-control" value="<%= student.emergencyContact || '' %>" style="width:100%;padding:9px 12px;border:1px solid var(--border);border-radius:8px;font-size:13.5px;" />
+          <label style="display:block;font-size:12.5px;font-weight:600;margin-bottom:5px;">Preparing For</label>
+          <input type="text" name="preparingFor" class="form-control" value="<%= student.preparingFor || '' %>" placeholder="Optional" />
         </div>
 
         <div>
-          <label style="display:block;font-size:12.5px;font-weight:600;margin-bottom:6px;">ID Proof Type</label>
-          <select name="idProofType" class="form-control" style="width:100%;padding:9px 12px;border:1px solid var(--border);border-radius:8px;font-size:13.5px;background:#fff;">
-            <option value="Aadhaar Card" <%= student.idProofType === 'Aadhaar Card' ? 'selected' : '' %>>Aadhaar Card</option>
-            <option value="PAN Card" <%= student.idProofType === 'PAN Card' ? 'selected' : '' %>>PAN Card</option>
-            <option value="Voter ID" <%= student.idProofType === 'Voter ID' ? 'selected' : '' %>>Voter ID</option>
-            <option value="Driving License" <%= student.idProofType === 'Driving License' ? 'selected' : '' %>>Driving License</option>
-            <option value="College ID" <%= student.idProofType === 'College ID' ? 'selected' : '' %>>College ID</option>
+          <label style="display:block;font-size:12.5px;font-weight:600;margin-bottom:5px;">Education Level</label>
+          <input type="text" name="educationLevel" class="form-control" value="<%= student.educationLevel || '' %>" placeholder="Optional" />
+        </div>
+
+        <div>
+          <label style="display:block;font-size:12.5px;font-weight:600;margin-bottom:5px;">Emergency Contact</label>
+          <input type="tel" name="emergencyContact" id="detailEdit_emergencyContact" class="form-control" value="<%= student.emergencyContact || '' %>" maxlength="10" placeholder="Optional" />
+        </div>
+
+        <div>
+          <label style="display:block;font-size:12.5px;font-weight:600;margin-bottom:5px;">ID Proof Number</label>
+          <input type="text" name="idProofNumber" class="form-control" value="<%= student.idProofNumber || '' %>" placeholder="Optional" />
+        </div>
+
+        <div>
+          <label style="display:block;font-size:12.5px;font-weight:600;margin-bottom:5px;">Joining Date</label>
+          <input type="date" name="joiningDate" class="form-control" value="<%= student.joiningDate ? new Date(student.joiningDate).toISOString().split('T')[0] : '' %>" />
+        </div>
+
+        <div>
+          <label style="display:block;font-size:12.5px;font-weight:600;margin-bottom:5px;">Plan / Package</label>
+          <select name="subscriptionPlan" class="form-control">
+            <% const currentPlanName = student.subscriptionPlan || '1 Month Plan'; %>
+            <% if (typeof plans !== 'undefined' && plans.length > 0) { %>
+              <% plans.forEach(p => { %>
+                <option value="<%= p.name %>" <%= currentPlanName === p.name ? 'selected' : '' %>><%= p.name %> (₹<%= p.price %>)</option>
+              <% }) %>
+            <% } %>
+            <% if (!plans || !plans.some(p => p.name === currentPlanName)) { %>
+              <option value="<%= currentPlanName %>" selected><%= currentPlanName %></option>
+            <% } %>
           </select>
         </div>
 
         <div>
-          <label style="display:block;font-size:12.5px;font-weight:600;margin-bottom:6px;">ID Proof Number</label>
-          <input type="text" name="idProofNumber" class="form-control" value="<%= student.idProofNumber || '' %>" style="width:100%;padding:9px 12px;border:1px solid var(--border);border-radius:8px;font-size:13.5px;" />
-        </div>
-
-        <div>
-          <label style="display:block;font-size:12.5px;font-weight:600;margin-bottom:6px;">Education Level</label>
-          <input type="text" name="educationLevel" class="form-control" value="<%= student.educationLevel || '' %>" style="width:100%;padding:9px 12px;border:1px solid var(--border);border-radius:8px;font-size:13.5px;" />
-        </div>
-
-        <div>
-          <label style="display:block;font-size:12.5px;font-weight:600;margin-bottom:6px;">Preparing For</label>
-          <input type="text" name="preparingFor" class="form-control" value="<%= student.preparingFor || '' %>" style="width:100%;padding:9px 12px;border:1px solid var(--border);border-radius:8px;font-size:13.5px;" />
-        </div>
-
-        <div>
-          <label style="display:block;font-size:12.5px;font-weight:600;margin-bottom:6px;">Joining Date</label>
-          <input type="date" name="joiningDate" class="form-control" value="<%= student.joiningDate ? new Date(student.joiningDate).toISOString().split('T')[0] : '' %>" style="width:100%;padding:9px 12px;border:1px solid var(--border);border-radius:8px;font-size:13.5px;" />
-        </div>
-
-        <div>
-          <label style="display:block;font-size:12.5px;font-weight:600;margin-bottom:6px;">Membership Slot</label>
-          <select name="membershipSlot" class="form-control" style="width:100%;padding:9px 12px;border:1px solid var(--border);border-radius:8px;font-size:13.5px;background:#fff;">
-            <option value="Full Day Slot (Unlimited)" <%= (student.membershipSlot === 'Full Day Slot (Unlimited)' || student.membershipSlot === 'Full Day Slot') ? 'selected' : '' %>>Full Day Slot (Unlimited)</option>
-            <option value="Morning Shift (6:00 AM - 2:00 PM)" <%= student.membershipSlot === 'Morning Shift (6:00 AM - 2:00 PM)' ? 'selected' : '' %>>Morning Shift (6 AM - 2 PM)</option>
-            <option value="Evening Shift (2:00 PM - 10:00 PM)" <%= student.membershipSlot === 'Evening Shift (2:00 PM - 10:00 PM)' ? 'selected' : '' %>>Evening Shift (2 PM - 10 PM)</option>
+          <label style="display:block;font-size:12.5px;font-weight:600;margin-bottom:5px;">Assigned Seat</label>
+          <select name="seatId" class="form-control">
+            <option value="">-- No Seat Assigned --</option>
+            <% const currentSeatId = activeBooking && activeBooking.seat ? String(activeBooking.seat._id || activeBooking.seat) : ''; %>
+            <% if (typeof seats !== 'undefined') { seats.forEach(seat => { const isCur = String(seat._id) === currentSeatId; if (seat.status === 'available' || isCur) { %>
+              <option value="<%= seat._id %>" <%= isCur ? 'selected' : '' %>>Seat <%= seat.seatNumber %> (<%= seat.section %>)<%= isCur ? ' — Current' : '' %></option>
+            <% } }); } %>
           </select>
         </div>
 
         <div>
-          <label style="display:block;font-size:12.5px;font-weight:600;margin-bottom:6px;">Subscription Plan</label>
-          <select name="subscriptionPlan" class="form-control" style="width:100%;padding:9px 12px;border:1px solid var(--border);border-radius:8px;font-size:13.5px;background:#fff;">
-            <option value="1 Month Plan" <%= student.subscriptionPlan === '1 Month Plan' ? 'selected' : '' %>>1 Month Plan</option>
-            <option value="2 Months Plan" <%= student.subscriptionPlan === '2 Months Plan' ? 'selected' : '' %>>2 Months Plan</option>
-            <option value="3 Months Plan" <%= student.subscriptionPlan === '3 Months Plan' ? 'selected' : '' %>>3 Months Plan</option>
+          <label style="display:block;font-size:12.5px;font-weight:600;margin-bottom:5px;">Status</label>
+          <select name="accountStatus" class="form-control">
+            <option value="active" <%= student.accountStatus === 'active' ? 'selected' : '' %>>Active</option>
+            <option value="pending" <%= student.accountStatus === 'pending' ? 'selected' : '' %>>Pending</option>
+            <option value="inactive" <%= student.accountStatus === 'inactive' ? 'selected' : '' %>>Inactive</option>
+            <option value="expired" <%= student.accountStatus === 'expired' ? 'selected' : '' %>>Expired</option>
+            <option value="rejected" <%= student.accountStatus === 'rejected' ? 'selected' : '' %>>Rejected</option>
+            <option value="archived" <%= student.accountStatus === 'archived' ? 'selected' : '' %>>Archived</option>
           </select>
         </div>
 
+        <div style="grid-column:1/-1;">
+          <label style="display:block;font-size:12.5px;font-weight:600;margin-bottom:5px;">Notes</label>
+          <textarea name="notes" rows="2" class="form-control"><%= student.notes || '' %></textarea>
+        </div>
       </div>
 
-      <div style="display:flex;gap:12px;justify-content:flex-end;margin-top:24px;border-top:1px solid var(--border);padding-top:16px;">
-        <button type="button" class="btn btn-ghost" onclick="closeEditStudentModal()">Cancel</button>
-        <button type="submit" id="saveEditStudentBtn" class="btn btn-primary" style="display:inline-flex;align-items:center;gap:6px;">
+      <div style="display:flex;gap:12px;justify-content:flex-end;margin-top:20px;border-top:1px solid var(--border);padding-top:14px;">
+        <button type="button" class="btn btn-ghost btn-sm" id="cancelDetailEditBtn">Cancel</button>
+        <button type="submit" id="saveEditStudentBtn" class="btn btn-primary btn-sm">
           <i class="fa-solid fa-floppy-disk"></i> Save Changes
         </button>
       </div>
     </form>
-
   </div>
 </div>
 
@@ -547,82 +539,97 @@
 
 <script src="/js/admin.js"></script>
 <script>
-  function openEditStudentModal() {
-    const modal = document.getElementById('editStudentModal');
-    const errBox = document.getElementById('editStudentError');
-    if (errBox) errBox.style.display = 'none';
-    if (modal) modal.style.display = 'flex';
-  }
+document.addEventListener('DOMContentLoaded', () => {
+  const studentId = '<%= student._id %>';
+  const studentName = <%- JSON.stringify(student.fullName || '') %>;
+  const studentEmail = <%- JSON.stringify(student.email || '') %>;
+  const studentCode = <%- JSON.stringify(student.studentId || student.email || '') %>;
+  const isSuperAdmin = <%= isSuperAdmin ? 'true' : 'false' %>;
 
-  function closeEditStudentModal() {
-    const modal = document.getElementById('editStudentModal');
-    if (modal) modal.style.display = 'none';
-  }
+  const modal = document.getElementById('editStudentModal');
+  const errBox = document.getElementById('editStudentError');
+  const openEdit = () => { if (errBox) errBox.style.display = 'none'; if (modal) modal.style.display = 'flex'; };
+  const closeEdit = () => { if (modal) modal.style.display = 'none'; };
 
-  async function saveStudentEdit(e) {
+  document.getElementById('topEditStudentBtn')?.addEventListener('click', openEdit);
+  document.getElementById('detailOpenEditBtn')?.addEventListener('click', openEdit);
+  document.getElementById('closeDetailEditX')?.addEventListener('click', closeEdit);
+  document.getElementById('cancelDetailEditBtn')?.addEventListener('click', closeEdit);
+  modal?.addEventListener('click', (e) => { if (e.target === modal) closeEdit(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && modal?.style.display === 'flex') closeEdit(); });
+
+  document.getElementById('detailCashPaidBtn')?.addEventListener('click', () => openCashModal(studentId, studentName));
+  document.getElementById('bannerCashPaidBtn')?.addEventListener('click', () => openCashModal(studentId, studentName));
+  document.getElementById('bannerActivateBtn')?.addEventListener('click', (e) => activateStudent(studentId, studentName, e.currentTarget));
+  document.getElementById('bannerResendBtn')?.addEventListener('click', (e) => resendEmail(studentId, studentName, e.currentTarget));
+  document.getElementById('bannerDeactivateBtn')?.addEventListener('click', (e) => deactivateStudent(studentId, studentName, e.currentTarget));
+  document.getElementById('detailResendEmailBtn')?.addEventListener('click', (e) => resendEmail(studentId, studentName, e.currentTarget));
+  document.getElementById('emailTabResendBtn')?.addEventListener('click', (e) => resendEmail(studentId, studentName, e.currentTarget));
+  document.getElementById('detailResetPwdBtn')?.addEventListener('click', () => openResetPasswordModal(studentId, studentName, studentEmail));
+  document.getElementById('detailDeleteBtn')?.addEventListener('click', () => confirmDeleteStudent(studentId, studentName, studentCode, isSuperAdmin));
+
+  const toggleBtn = document.getElementById('detail-toggle-btn');
+  toggleBtn?.addEventListener('click', () => {
+    if (toggleBtn.dataset.action === 'deactivate') deactivateStudent(studentId, studentName, toggleBtn);
+    else activateStudent(studentId, studentName, toggleBtn);
+  });
+
+  document.getElementById('editStudentForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const form = document.getElementById('editStudentForm');
+    const form = e.currentTarget;
     const btn = document.getElementById('saveEditStudentBtn');
-    const errBox = document.getElementById('editStudentError');
     if (errBox) errBox.style.display = 'none';
 
-    const formData = new FormData(form);
     const payload = {};
-    formData.forEach((value, key) => { payload[key] = value; });
+    new FormData(form).forEach((v, k) => { payload[k] = v; });
 
-    // Client-side phone format validation
-    const mobileClean = (payload.mobile || '').replace(/\D/g, '');
-    if (mobileClean.length !== 10) {
-      if (errBox) {
-        errBox.textContent = '❌ Please enter a valid 10-digit mobile number.';
-        errBox.style.display = 'block';
-      }
+    if (!payload.fullName || payload.fullName.trim().length < 2) {
+      errBox.textContent = '❌ Full name must be at least 2 characters.';
+      errBox.style.display = 'block';
+      return;
+    }
+    if ((payload.mobile || '').replace(/\D/g, '').length !== 10) {
+      errBox.textContent = '❌ Mobile number must be exactly 10 digits.';
+      errBox.style.display = 'block';
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test((payload.email || '').trim())) {
+      errBox.textContent = '❌ Please enter a valid email address.';
+      errBox.style.display = 'block';
       return;
     }
 
     btn.disabled = true;
-    btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Saving changes...';
+    const orig = btn.innerHTML;
+    btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Saving...';
 
     try {
-      const res = await fetch('/admin/students/<%= student._id %>/edit', {
+      const res = await fetch(`/admin/students/${studentId}/edit`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept': 'application/json',
-        },
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify(payload),
       });
-
       const data = await res.json();
       if (data.success) {
         showToast('✅ ' + data.message, 'success');
-        closeEditStudentModal();
-        setTimeout(() => location.reload(), 800);
+        closeEdit();
+        setTimeout(() => location.reload(), 700);
       } else {
-        const errMsg = data.message || 'Error updating student details';
-        if (errBox) {
-          errBox.textContent = '❌ ' + errMsg;
-          errBox.style.display = 'block';
-        }
-        showToast('❌ ' + errMsg, 'danger');
-        btn.disabled = false;
-        btn.innerHTML = '<i class="fa-solid fa-floppy-disk"></i> Save Changes';
+        errBox.textContent = '❌ ' + (data.message || 'Update failed');
+        errBox.style.display = 'block';
+        showToast('❌ ' + (data.message || 'Update failed'), 'danger');
       }
     } catch (err) {
-      if (errBox) {
-        errBox.textContent = '❌ Network or server error: ' + err.message;
-        errBox.style.display = 'block';
-      }
+      errBox.textContent = '❌ Server error: ' + err.message;
+      errBox.style.display = 'block';
       showToast('❌ Server error: ' + err.message, 'danger');
+    } finally {
       btn.disabled = false;
-      btn.innerHTML = '<i class="fa-solid fa-floppy-disk"></i> Save Changes';
+      btn.innerHTML = orig;
     }
-  }
+  });
 
-  // Auto-open modal if URL has ?edit=1 or #edit
-  if (window.location.search.includes('edit=1') || window.location.hash === '#edit') {
-    openEditStudentModal();
-  }
+  if (window.location.search.includes('edit=1') || window.location.hash === '#edit') openEdit();
 
   document.querySelectorAll('.js-profile-tab').forEach((tabBtn) => {
     tabBtn.addEventListener('click', () => {
@@ -646,11 +653,11 @@
       try {
         const res = await fetch(`/admin/emails/${logId}/retry`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         });
         const data = await res.json();
         showToast((data.success ? '✅ ' : '❌ ') + (data.message || 'Done'), data.success ? 'success' : 'danger');
-        setTimeout(() => location.assign('/admin/students/<%= student._id %>?tab=emails'), 900);
+        setTimeout(() => location.assign(`/admin/students/${studentId}?tab=emails`), 800);
       } catch (err) {
         showToast('❌ Error: ' + err.message, 'danger');
         btn.disabled = false;
@@ -658,6 +665,7 @@
       }
     });
   });
+});
 </script>
 </body>
 </html>

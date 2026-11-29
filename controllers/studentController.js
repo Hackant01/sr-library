@@ -5,7 +5,9 @@ const Seat = require('../models/Seat');
 const Booking = require('../models/Booking');
 const { validateStudentRegistration } = require('../middleware/validation');
 const generateStudentId = require('../utils/generateStudentId');
-const { sendWelcomeEmail, sendPaymentConfirmationEmail } = require('../services/emailService');
+const { sendWelcomeEmail, sendPaymentConfirmationEmail, sendPasswordResetOtpEmail } = require('../services/emailService');
+const { sendOtpSms } = require('../services/smsProvider');
+const mongoose = require('mongoose');
 
 const getHmacSecret = () => {
   return process.env.RAZORPAY_KEY_SECRET || process.env.JWT_SECRET || 'srlibrary_secure_payment_salt';
@@ -355,9 +357,17 @@ const getRegistrationSuccess = (req, res) => {
 // ─── Student Login ────────────────────────────────────────────────────────────
 const getLogin = (req, res) => {
   if (req.session?.studentId) return res.redirect('/student/dashboard');
+  let success = null;
+  let error = null;
+  if (req.query.reset === '1') {
+    success = 'Your password has been reset successfully. Please log in with your new password.';
+  } else if (req.query.reset === 'expired') {
+    error = 'Your session ended because your password was changed. Please log in again.';
+  }
   res.render('student/login', {
     title: 'Student Login',
-    error: null,
+    error,
+    success,
     libraryName: process.env.LIBRARY_NAME || 'SR Library',
   });
 };
@@ -438,6 +448,7 @@ const postLogin = async (req, res) => {
 
     // APPROVED & ACTIVE:
     req.session.studentId = student._id.toString();
+    req.session.loginAt = Date.now();
     res.redirect('/student/dashboard');
   } catch (err) {
     console.error('Student login error:', err);
@@ -449,12 +460,215 @@ const postLogin = async (req, res) => {
   }
 };
 
-// ─── Forgot Password ──────────────────────────────────────────────────────────
+// ─── Forgot Password (Self-Service OTP Flow) ────────────────────────────────
+const maskEmail = (email = '') => {
+  const parts = String(email).trim().split('@');
+  if (parts.length !== 2) return '';
+  const local = parts[0];
+  const domain = parts[1];
+  if (local.length <= 2) return `${local[0] || '*'}***@${domain}`;
+  return `${local[0]}****${local[local.length - 1]}@${domain}`;
+};
+
+const hashOtp = (studentObjId, otp) => {
+  const secret = process.env.JWT_SECRET || 'sr_library_otp_secret';
+  return crypto.createHmac('sha256', secret).update(`${String(studentObjId)}:${String(otp)}`).digest('hex');
+};
+
+const findStudentByIdentifier = async (identifier) => {
+  const raw = String(identifier || '').trim();
+  if (!raw) return null;
+  const digits = raw.replace(/\D/g, '');
+  const orQueries = [{ studentId: raw.toUpperCase() }];
+  if (digits.length === 10) {
+    orQueries.push({ mobile: digits });
+  } else {
+    orQueries.push({ mobile: raw });
+  }
+  return Student.findOne({ isDeleted: { $ne: true }, $or: orQueries });
+};
+
 const getForgotPassword = (req, res) => {
   res.render('student/forgot-password', {
     title: 'Forgot Password',
     libraryName: process.env.LIBRARY_NAME || 'SR Library',
   });
+};
+
+const requestForgotPasswordOtp = async (req, res) => {
+  try {
+    const identifier = String(req.body?.identifier || '').trim();
+    if (!identifier || identifier.length < 4) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please enter your registered 10-digit mobile number or Student ID.',
+      });
+    }
+
+    const student = await findStudentByIdentifier(identifier);
+    const genericMsg = 'If an account matches those details, a 6-digit OTP has been sent to the registered email address.';
+
+    if (!student) {
+      return res.json({
+        success: true,
+        generic: true,
+        maskedEmail: null,
+        cooldownSeconds: 60,
+        message: genericMsg,
+      });
+    }
+
+    const now = Date.now();
+    if (student.resetOtpLockedUntil && student.resetOtpLockedUntil.getTime() > now) {
+      const minsLeft = Math.max(1, Math.ceil((student.resetOtpLockedUntil.getTime() - now) / 60000));
+      return res.status(429).json({
+        success: false,
+        locked: true,
+        message: `Too many incorrect OTP attempts. Try again in ${minsLeft} minute(s).`,
+      });
+    }
+
+    if (student.resetOtpLastSentAt && now - student.resetOtpLastSentAt.getTime() < 60 * 1000) {
+      const waitSec = Math.ceil((60 * 1000 - (now - student.resetOtpLastSentAt.getTime())) / 1000);
+      return res.status(429).json({
+        success: false,
+        cooldownRemaining: waitSec,
+        message: `Please wait ${waitSec} seconds before requesting a new OTP.`,
+      });
+    }
+
+    if (!student.email || !String(student.email).includes('@')) {
+      return res.status(400).json({
+        success: false,
+        noEmail: true,
+        message: 'No email address is registered on this account. Please contact the library admin (+91 8103485288) to reset your password.',
+      });
+    }
+
+    const otp = String(crypto.randomInt(100000, 1000000));
+    student.resetOtpHash = hashOtp(student._id, otp);
+    student.resetOtpExpiresAt = new Date(now + 10 * 60 * 1000); // 10 minutes
+    student.resetOtpAttempts = 0;
+    student.resetOtpUsed = false;
+    student.resetOtpLastSentAt = new Date(now);
+    student.resetOtpLockedUntil = null;
+    await student.save({ validateBeforeSave: false });
+
+    const [emailResult, smsResult] = await Promise.all([
+      sendPasswordResetOtpEmail(student, otp),
+      sendOtpSms(student.mobile, otp, student.fullName),
+    ]);
+
+    if (!emailResult.success && !smsResult.sent) {
+      return res.status(503).json({
+        success: false,
+        message: 'Could not deliver OTP email right now. Please try again shortly or contact library admin.',
+      });
+    }
+
+    res.json({
+      success: true,
+      maskedEmail: maskEmail(student.email),
+      smsSent: Boolean(smsResult?.sent),
+      cooldownSeconds: 60,
+      message: `A 6-digit OTP has been sent to ${maskEmail(student.email)}.`,
+    });
+  } catch (err) {
+    console.error('Request forgot password OTP error:', err);
+    res.status(500).json({ success: false, message: 'Server error sending OTP. Please try again.' });
+  }
+};
+
+const verifyOtpAndResetPassword = async (req, res) => {
+  try {
+    const identifier = String(req.body?.identifier || '').trim();
+    const otp = String(req.body?.otp || '').trim();
+    const newPassword = String(req.body?.newPassword || '');
+    const confirmPassword = String(req.body?.confirmPassword || '');
+
+    if (!identifier || !/^\d{6}$/.test(otp)) {
+      return res.status(400).json({ success: false, message: 'Please enter a valid 6-digit OTP.' });
+    }
+    if (newPassword.length < 8) {
+      return res.status(400).json({ success: false, message: 'New password must be at least 8 characters long.' });
+    }
+    if (newPassword !== confirmPassword) {
+      return res.status(400).json({ success: false, message: 'Passwords do not match.' });
+    }
+
+    const student = await findStudentByIdentifier(identifier);
+    if (!student) {
+      return res.status(400).json({ success: false, message: 'Invalid or expired OTP.' });
+    }
+
+    const now = Date.now();
+    if (student.resetOtpLockedUntil && student.resetOtpLockedUntil.getTime() > now) {
+      const minsLeft = Math.max(1, Math.ceil((student.resetOtpLockedUntil.getTime() - now) / 60000));
+      return res.status(429).json({
+        success: false,
+        locked: true,
+        message: `Account OTP locked due to failed attempts. Try again in ${minsLeft} minute(s).`,
+      });
+    }
+
+    if (!student.resetOtpHash || student.resetOtpUsed || !student.resetOtpExpiresAt || student.resetOtpExpiresAt.getTime() < now) {
+      return res.status(400).json({
+        success: false,
+        message: 'OTP is invalid or has expired. Please request a new OTP.',
+      });
+    }
+
+    const expectedBuf = Buffer.from(student.resetOtpHash, 'hex');
+    const actualBuf = Buffer.from(hashOtp(student._id, otp), 'hex');
+    const isMatch = expectedBuf.length === actualBuf.length && crypto.timingSafeEqual(expectedBuf, actualBuf);
+
+    if (!isMatch) {
+      student.resetOtpAttempts = (student.resetOtpAttempts || 0) + 1;
+      if (student.resetOtpAttempts >= 5) {
+        student.resetOtpLockedUntil = new Date(now + 15 * 60 * 1000); // 15 min lock
+        student.resetOtpHash = null;
+        await student.save({ validateBeforeSave: false });
+        return res.status(429).json({
+          success: false,
+          locked: true,
+          message: 'Too many wrong OTP attempts (5/5). Locked for 15 minutes.',
+        });
+      }
+      await student.save({ validateBeforeSave: false });
+      return res.status(400).json({
+        success: false,
+        attemptsRemaining: 5 - student.resetOtpAttempts,
+        message: `Incorrect OTP. ${5 - student.resetOtpAttempts} attempt(s) remaining.`,
+      });
+    }
+
+    // Valid OTP — update password, consume OTP, invalidate all existing sessions
+    student.password = newPassword;
+    student.passwordChangedAt = new Date();
+    student.resetOtpUsed = true;
+    student.resetOtpHash = null;
+    student.resetOtpExpiresAt = null;
+    student.resetOtpAttempts = 0;
+    student.resetOtpLockedUntil = null;
+    await student.save({ validateModifiedOnly: true });
+
+    // Remove existing MongoDB sessions for this student
+    try {
+      const sidStr = student._id.toString();
+      await mongoose.connection.db.collection('sessions').deleteMany({
+        session: { $regex: sidStr },
+      });
+    } catch (_) {}
+
+    res.json({
+      success: true,
+      redirectUrl: '/student/login?reset=1',
+      message: 'Password reset successfully! Redirecting to login...',
+    });
+  } catch (err) {
+    console.error('Verify OTP reset error:', err);
+    res.status(500).json({ success: false, message: 'Server error resetting password. Please try again.' });
+  }
 };
 
 // ─── Student Dashboard ────────────────────────────────────────────────────────
@@ -674,6 +888,8 @@ module.exports = {
   getLogin,
   postLogin,
   getForgotPassword,
+  requestForgotPasswordOtp,
+  verifyOtpAndResetPassword,
   getDashboard,
   getSeatBooking,
   postBookSeat,

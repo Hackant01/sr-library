@@ -677,12 +677,109 @@ Recipient: ${targetEmail}
   });
 };
 
+const sendTempPasswordEmail = async (student, tempPassword) => {
+  if (!student || !student.email) {
+    return { success: false, message: 'Student email is missing.' };
+  }
+  const { libraryName } = getEmailConfig();
+  const subject = `Password Reset — ${libraryName}`;
+  const text = `Hello ${student.fullName},
+
+An administrator has reset your ${libraryName} student portal password.
+
+Temporary Password: ${tempPassword}
+Student ID: ${student.studentId || 'N/A'}
+
+Please log in at the student portal and change your password immediately.
+
+Regards,
+${libraryName} Team`;
+
+  const html = `
+    <div style="font-family:sans-serif;max-width:550px;margin:20px auto;border:1px solid #e2e8f0;border-radius:12px;padding:24px;background:#fff;">
+      <h2 style="color:#1a237e;margin-top:0;">Password Reset — ${escapeHtml(libraryName)}</h2>
+      <p>Hello <strong>${escapeHtml(student.fullName)}</strong>,</p>
+      <p>Your student portal password has been reset by the library administrator.</p>
+      <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:16px;text-align:center;margin:18px 0;">
+        <div style="font-size:11px;text-transform:uppercase;color:#1d4ed8;font-weight:700;">Temporary Password</div>
+        <div style="font-size:22px;font-weight:800;font-family:monospace;color:#1e1b4b;margin-top:4px;">${escapeHtml(tempPassword)}</div>
+      </div>
+      <p style="font-size:13.5px;color:#475569;">Please log in and update your password right away.</p>
+    </div>
+  `;
+
+  return dispatchAndLogEmail({
+    student,
+    studentId: student.studentId || '',
+    recipientEmail: student.email,
+    recipientName: student.fullName || 'Student',
+    emailType: 'custom',
+    triggerEvent: 'admin_manual',
+    subject,
+    text,
+    html,
+    meta: { passwordResetByAdmin: true },
+  });
+};
+
+const sendPasswordResetOtpEmail = async (student, otp) => {
+  if (!student || !student.email) {
+    return { success: false, message: 'No email address on record for this student.' };
+  }
+  const { libraryName } = getEmailConfig();
+  const subject = `Password Reset OTP (${otp}) — ${libraryName}`;
+  const text = `Hello ${student.fullName},
+
+Your one-time verification code (OTP) to reset your ${libraryName} student portal password is:
+
+${otp}
+
+This OTP is valid for 10 minutes and can be used only once.
+If you did not request a password reset, please ignore this email.
+
+Regards,
+${libraryName} Team`;
+
+  const html = `
+    <div style="font-family:sans-serif;max-width:550px;margin:20px auto;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;background:#fff;">
+      <div style="background:linear-gradient(135deg,#0d1b6e,#1a237e);color:#fff;padding:24px;text-align:center;">
+        <h2 style="margin:0;font-size:20px;">Password Reset OTP</h2>
+        <p style="margin:4px 0 0;font-size:12.5px;color:#cbd5e1;">${escapeHtml(libraryName)} Student Portal</p>
+      </div>
+      <div style="padding:26px;">
+        <p>Hello <strong>${escapeHtml(student.fullName)}</strong>,</p>
+        <p style="color:#334155;font-size:14px;">Use the 6-digit verification code below to reset your password:</p>
+        <div style="background:#eff6ff;border:2px dashed #3b82f6;border-radius:12px;padding:18px;text-align:center;margin:20px 0;">
+          <div style="font-size:32px;font-weight:800;font-family:monospace;letter-spacing:6px;color:#1e1b4b;">${escapeHtml(otp)}</div>
+          <div style="font-size:12px;color:#1d4ed8;margin-top:6px;">Valid for 10 minutes • Single use</div>
+        </div>
+        <p style="font-size:12.5px;color:#64748b;">If you did not request this, you can safely ignore this email.</p>
+      </div>
+    </div>
+  `;
+
+  return dispatchAndLogEmail({
+    student,
+    studentId: student.studentId || '',
+    recipientEmail: student.email,
+    recipientName: student.fullName || 'Student',
+    emailType: 'custom',
+    triggerEvent: 'admin_manual',
+    subject,
+    text,
+    html,
+    meta: { passwordResetOtp: true },
+  });
+};
+
 module.exports = {
   isEmailConfigured,
   verifyEmailConnection,
   sendWelcomeEmail,
   sendPaymentConfirmationEmail,
   sendPlanExpiryReminderEmail,
+  sendTempPasswordEmail,
+  sendPasswordResetOtpEmail,
   retryEmailLog,
   sendStudentIdEmail,
   sendRejectionEmail,

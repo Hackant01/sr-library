@@ -343,7 +343,7 @@
     </div>
     <div style="display:flex;gap:10px;">
       <a href="/admin/students" class="btn btn-back">← Back to Students</a>
-      <button onclick="window.print()" class="btn btn-print">🖨️ Print Form Now</button>
+      <button type="button" id="printFormBtn" class="btn btn-print">🖨️ Print Form Now</button>
     </div>
   </div>
 
@@ -352,7 +352,7 @@
 
     <!-- Header -->
     <div class="form-header">
-      <img src="/images/logo.jpg" alt="SR Library Logo" class="form-logo" onerror="this.style.display='none'" />
+      <img src="/images/logo.jpg" alt="SR Library Logo" class="form-logo" id="formLogoImg" />
       <div class="header-text">
         <h1 class="header-org-title">SR SELF STUDY ZONE & LIBRARY</h1>
         <div class="header-form-title">MEMBERSHIP REGISTRATION FORM</div>
@@ -537,6 +537,10 @@
   </div>
 
   <script>
+    document.addEventListener('DOMContentLoaded', function () {
+      document.getElementById('printFormBtn')?.addEventListener('click', function () { window.print(); });
+      document.getElementById('formLogoImg')?.addEventListener('error', function () { this.style.display = 'none'; });
+    });
     // Automatically trigger browser print dialog after render
     window.addEventListener('load', function() {
       setTimeout(function() {

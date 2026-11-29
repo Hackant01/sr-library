@@ -30,6 +30,11 @@ const seatSchema = new mongoose.Schema(
       enum: ['available', 'occupied', 'maintenance', 'locked'],
       default: 'available',
     },
+    lockReason: {
+      type: String,
+      trim: true,
+      default: '',
+    },
     currentBooking: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Booking',

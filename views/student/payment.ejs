@@ -100,7 +100,6 @@
         id="payNowBtn"
         class="btn btn-primary btn-lg btn-block"
         style="margin-top:24px;"
-        onclick="initiatePayment()"
       >
         💳 Pay ₹150 — Secure Payment
       </button>
@@ -189,6 +188,10 @@
     });
     rzp.open();
   }
+
+  document.addEventListener('DOMContentLoaded', function () {
+    document.getElementById('payNowBtn')?.addEventListener('click', initiatePayment);
+  });
 </script>
 </body>
 </html>

@@ -304,7 +304,8 @@
 }
 
 /* ─── State: OCCUPIED / BOOKED ────────────────────────────────────── */
-.seat-unit.occupied {
+.seat-unit.occupied,
+.seat-unit.booked {
   border-color: #fca5a5;
   background: #fef2f2;
   color: #991b1b;
@@ -312,7 +313,8 @@
   opacity: 0.85;
 }
 
-.seat-unit.occupied:hover {
+.seat-unit.occupied:hover,
+.seat-unit.booked:hover {
   transform: none;
   box-shadow: none;
 }
@@ -332,6 +334,57 @@
 .seat-unit.maintenance:hover {
   transform: none;
   box-shadow: none;
+}
+
+/* Admin seats are all clickable & interactive */
+.admin-seats-page .seat-unit.occupied,
+.admin-seats-page .seat-unit.booked,
+.admin-seats-page .seat-unit.locked,
+.admin-seats-page .seat-unit.maintenance {
+  cursor: pointer !important;
+  opacity: 1 !important;
+}
+
+.admin-seats-page .seat-unit:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.14);
+}
+
+.seat-unit.seat-dimmed {
+  opacity: 0.22 !important;
+}
+
+.seat-unit.seat-highlighted {
+  box-shadow: 0 0 0 3px #f59e0b !important;
+  transform: scale(1.05);
+}
+
+/* ─── Admin Seat Modal (High z-index, centered, scrollable) ─────────── */
+.seat-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.68);
+  backdrop-filter: blur(4px);
+  z-index: 99999;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.seat-modal-backdrop.active {
+  display: flex;
+}
+
+.seat-modal-card {
+  background: #ffffff;
+  border-radius: 18px;
+  max-width: 520px;
+  width: 100%;
+  max-height: 92vh;
+  overflow-y: auto;
+  box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.3);
+  border: 1px solid var(--border, #e2e8f0);
 }
 
 /* ===================================================================

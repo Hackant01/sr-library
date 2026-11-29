@@ -18,6 +18,10 @@ const adminAuth = async (req, res, next) => {
     req.path.endsWith('/mark-cash-paid') || 
     req.path.endsWith('/assign-id') || 
     req.path.endsWith('/resend-email') ||
+    req.path.endsWith('/reset-password') ||
+    req.path.endsWith('/edit') ||
+    req.path.endsWith('/status') ||
+    req.path.endsWith('/cancel') ||
     req.path.endsWith('/retry') ||
     req.path.endsWith('/emails/test') ||
     req.path.endsWith('/emails/verify') ||
@@ -78,13 +82,26 @@ const requireSuperAdmin = (req, res, next) => {
 };
 
 /**
- * Middleware to protect student routes using session
+ * Middleware to protect student routes using session (and invalidate old sessions after password reset)
  */
-const studentAuth = (req, res, next) => {
-  if (!req.session?.studentId) {
+const studentAuth = async (req, res, next) => {
+  try {
+    if (!req.session?.studentId) {
+      return res.redirect('/student/login');
+    }
+    const student = await Student.findById(req.session.studentId).select('passwordChangedAt accountStatus isDeleted');
+    if (!student || student.isDeleted || student.accountStatus !== 'active') {
+      req.session.destroy(() => {});
+      return res.redirect('/student/login');
+    }
+    if (student.passwordChangedAt && req.session.loginAt && student.passwordChangedAt.getTime() > req.session.loginAt) {
+      req.session.destroy(() => {});
+      return res.redirect('/student/login?reset=expired');
+    }
+    next();
+  } catch (_) {
     return res.redirect('/student/login');
   }
-  next();
 };
 
 module.exports = { adminAuth, requireSuperAdmin, studentAuth };

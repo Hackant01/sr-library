@@ -50,7 +50,7 @@
               placeholder="••••••••"
               required
             />
-            <button type="button" onclick="togglePwd()" style="position:absolute;right:12px;top:50%;transform:translateY(-50%);background:none;border:none;cursor:pointer;color:rgba(255,255,255,0.4);font-size:16px;" id="toggleBtn" aria-label="Toggle password visibility"><i class="fa-solid fa-eye"></i></button>
+            <button type="button" style="position:absolute;right:12px;top:50%;transform:translateY(-50%);background:none;border:none;cursor:pointer;color:rgba(255,255,255,0.4);font-size:16px;" id="toggleBtn" aria-label="Toggle password visibility"><i class="fa-solid fa-eye"></i></button>
           </div>
         </div>
 
@@ -79,6 +79,8 @@ function togglePwd() {
     btn.textContent = '👁';
   }
 }
+
+document.getElementById('toggleBtn')?.addEventListener('click', togglePwd);
 
 document.getElementById('adminLoginForm').addEventListener('submit', function() {
   const btn = document.getElementById('adminLoginBtn');

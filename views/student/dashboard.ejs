@@ -123,7 +123,7 @@
               <a href="/student/booking" class="btn btn-outline btn-sm" style="justify-content:center;font-weight:600;">
                 <i class="fa-solid fa-arrows-rotate"></i> Change Seat
               </a>
-              <button type="button" onclick="cancelActiveBooking('<%= activeBooking._id %>')" class="btn btn-ghost btn-sm" style="color:#ef4444;justify-content:center;font-size:12px;">
+              <button type="button" id="cancelActiveBookingBtn" data-id="<%= activeBooking._id %>" class="btn btn-ghost btn-sm" style="color:#ef4444;justify-content:center;font-size:12px;">
                 Cancel Booking
               </button>
             </div>
@@ -294,6 +294,15 @@
         alert('Server error: ' + err.message);
       }
     }
+
+    document.addEventListener('DOMContentLoaded', function () {
+      const cancelBtn = document.getElementById('cancelActiveBookingBtn');
+      if (cancelBtn) {
+        cancelBtn.addEventListener('click', function () {
+          cancelActiveBooking(cancelBtn.dataset.id);
+        });
+      }
+    });
   </script>
 </body>
 </html>

@@ -577,9 +577,9 @@
   </a>
 
   <!-- Mobile Navigation Drawer -->
-  <div class="mobile-drawer-overlay" id="drawerOverlay" onclick="closeMobileDrawer()"></div>
+  <div class="mobile-drawer-overlay" id="drawerOverlay"></div>
   <div class="mobile-drawer" id="mobileDrawer" role="dialog" aria-modal="true" aria-label="Mobile Navigation">
-    <button class="mobile-drawer-close" onclick="closeMobileDrawer()" aria-label="Close Menu">
+    <button class="mobile-drawer-close" id="mobileDrawerCloseBtn" aria-label="Close Menu">
       <i class="fa-solid fa-xmark"></i>
     </button>
     <a href="/" class="nav-brand" style="margin-bottom:8px;">
@@ -588,22 +588,22 @@
         <%= libraryName %>
       </span>
     </a>
-    <a href="/" class="mobile-drawer-link" onclick="closeMobileDrawer()">
+    <a href="/" class="mobile-drawer-link">
       <i class="fa-solid fa-house"></i> Home
     </a>
-    <a href="#about" class="mobile-drawer-link" onclick="closeMobileDrawer()">
+    <a href="#about" class="mobile-drawer-link">
       <i class="fa-solid fa-building-columns"></i> About Library
     </a>
-    <a href="#facilities" class="mobile-drawer-link" onclick="closeMobileDrawer()">
+    <a href="#facilities" class="mobile-drawer-link">
       <i class="fa-solid fa-layer-group"></i> Facilities
     </a>
-    <a href="#how-it-works" class="mobile-drawer-link" onclick="closeMobileDrawer()">
+    <a href="#how-it-works" class="mobile-drawer-link">
       <i class="fa-solid fa-list-check"></i> How It Works
     </a>
-    <a href="/seat-availability" class="mobile-drawer-link" onclick="closeMobileDrawer()">
+    <a href="/seat-availability" class="mobile-drawer-link">
       <i class="fa-solid fa-chair"></i> 43-Seat Layout
     </a>
-    <a href="#contact" class="mobile-drawer-link" onclick="closeMobileDrawer()">
+    <a href="#contact" class="mobile-drawer-link">
       <i class="fa-solid fa-phone"></i> Contact
     </a>
     <div
@@ -641,7 +641,7 @@
       </nav>
 
       <!-- Mobile Hamburger Button -->
-      <button class="nav-mobile-toggle" onclick="toggleMobileDrawer()" aria-label="Open Navigation Menu">
+      <button class="nav-mobile-toggle" id="mobileNavToggleBtn" aria-label="Open Navigation Menu">
         <i class="fa-solid fa-bars"></i>
       </button>
     </div>
@@ -1077,6 +1077,15 @@
         overlay.classList.remove('active');
       }
     }
+
+    document.addEventListener('DOMContentLoaded', function () {
+      document.getElementById('mobileNavToggleBtn')?.addEventListener('click', toggleMobileDrawer);
+      document.getElementById('drawerOverlay')?.addEventListener('click', closeMobileDrawer);
+      document.getElementById('mobileDrawerCloseBtn')?.addEventListener('click', closeMobileDrawer);
+      document.querySelectorAll('.mobile-drawer-link').forEach(function (el) {
+        el.addEventListener('click', closeMobileDrawer);
+      });
+    });
   </script>
 </body>
 

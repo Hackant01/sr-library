@@ -16,7 +16,7 @@
 
   <div class="admin-main">
     <div class="admin-topbar">
-      <button class="admin-sidebar-toggle" id="sidebarToggle" onclick="toggleSidebar()" aria-label="Toggle Sidebar"><i class="fa-solid fa-bars"></i></button>
+      <button class="admin-sidebar-toggle" id="sidebarToggle" aria-label="Toggle Sidebar"><i class="fa-solid fa-bars"></i></button>
       <div class="admin-topbar-title">Payments</div>
       <div style="font-size:13px;color:var(--text-muted);"><%= total %> total payment records</div>
     </div>
@@ -74,13 +74,13 @@
       <!-- Filters Form -->
       <form id="paymentFilterForm" method="GET" action="/admin/payments">
         <div class="admin-table-toolbar mb-24">
-          <select name="method" class="form-control filter-select" onchange="this.form.submit()">
+          <select name="method" id="paymentMethodFilter" class="form-control filter-select">
             <option value="">All Payment Methods</option>
             <option value="online" <%= method === 'online' ? 'selected' : '' %>>💳 Online</option>
             <option value="cash" <%= method === 'cash' ? 'selected' : '' %>>💵 Cash</option>
           </select>
 
-          <select name="status" class="form-control filter-select" onchange="this.form.submit()">
+          <select name="status" id="paymentStatusFilter" class="form-control filter-select">
             <option value="">All Payment Statuses</option>
             <option value="paid" <%= status === 'paid' ? 'selected' : '' %>>Paid</option>
             <option value="pending" <%= status === 'pending' ? 'selected' : '' %>>Pending</option>
@@ -200,5 +200,12 @@
 </div>
 
 <script src="/js/admin.js"></script>
+<script>
+  document.addEventListener('DOMContentLoaded', function () {
+    const form = document.getElementById('paymentFilterForm');
+    document.getElementById('paymentMethodFilter')?.addEventListener('change', () => form?.submit());
+    document.getElementById('paymentStatusFilter')?.addEventListener('change', () => form?.submit());
+  });
+</script>
 </body>
 </html>

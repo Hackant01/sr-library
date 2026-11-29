@@ -134,7 +134,6 @@
         data-seat="<%= s.seatNumber %>"
         data-status="<%= s.status %>"
         title="Seat <%= s.seatNumber %> (<%= statusLabel %>)"
-        onclick="handleSeatClick('<%= s.seatNumber %>', '<%= s.status %>')"
         aria-label="Seat <%= s.seatNumber %>, <%= statusLabel %>"
       >
         <span class="seat-number-text"><%= s.seatNumber %></span>
@@ -290,6 +289,14 @@
         alert(`Seat ${seatNumber} is currently OCCUPIED / BOOKED by another student.`);
       }
     }
+
+    document.addEventListener('DOMContentLoaded', function () {
+      document.querySelectorAll('.seat-unit[data-seat]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          handleSeatClick(btn.dataset.seat, btn.dataset.status);
+        });
+      });
+    });
   </script>
 </body>
 </html>

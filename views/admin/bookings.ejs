@@ -16,7 +16,7 @@
 
   <div class="admin-main">
     <div class="admin-topbar">
-      <button class="admin-sidebar-toggle" id="sidebarToggle" onclick="toggleSidebar()" aria-label="Toggle Sidebar"><i class="fa-solid fa-bars"></i></button>
+      <button class="admin-sidebar-toggle" id="sidebarToggle" aria-label="Toggle Sidebar"><i class="fa-solid fa-bars"></i></button>
       <div class="admin-topbar-title">Bookings</div>
       <div style="font-size:13px;color:var(--text-muted);">
         <span><%= total %></span> Total Bookings
@@ -69,7 +69,7 @@
             />
           </div>
 
-          <select name="status" class="form-control filter-select" onchange="this.form.submit()">
+          <select name="status" id="bookingStatusFilter" class="form-control filter-select">
             <option value="">Status: All</option>
             <option value="active" <%= status === 'active' ? 'selected' : '' %>>Active</option>
             <option value="completed" <%= status === 'completed' ? 'selected' : '' %>>Completed</option>
@@ -79,9 +79,9 @@
           <input
             type="date"
             name="date"
+            id="bookingDateFilter"
             class="form-control"
             value="<%= date %>"
-            onchange="this.form.submit()"
             style="min-width:150px;padding:9px 12px;"
             title="Filter by date"
           />
@@ -156,9 +156,11 @@
                       <% if (b.status === 'active') { %>
                         <button
                           type="button"
-                          class="btn btn-ghost btn-sm"
+                          class="btn btn-ghost btn-sm booking-cancel-btn"
                           style="color:#ef4444;"
-                          onclick="cancelBookingAdmin('<%= b._id %>', '<%= b.seatNumber %>', '<%= b.studentName %>')"
+                          data-id="<%= b._id %>"
+                          data-seat="<%= b.seatNumber %>"
+                          data-student="<%= b.studentName %>"
                         >
                           Cancel
                         </button>
@@ -221,6 +223,16 @@
       showToast('❌ Server error: ' + err.message, 'danger');
     }
   }
+
+  document.addEventListener('DOMContentLoaded', function () {
+    document.getElementById('bookingStatusFilter')?.addEventListener('change', function () { this.form?.submit(); });
+    document.getElementById('bookingDateFilter')?.addEventListener('change', function () { this.form?.submit(); });
+    document.querySelectorAll('.booking-cancel-btn').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        cancelBookingAdmin(btn.dataset.id, btn.dataset.seat, btn.dataset.student);
+      });
+    });
+  });
 </script>
 </body>
 </html>

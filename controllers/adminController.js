@@ -15,11 +15,13 @@ const {
   sendPaymentConfirmationEmail,
   sendStudentIdEmail,
   sendRejectionEmail,
+  sendTempPasswordEmail,
   retryEmailLog,
   isEmailConfigured,
   verifyEmailConnection,
   sendTestEmail,
 } = require('../services/emailService');
+const crypto = require('crypto');
 const { runPlanExpiryReminders } = require('../services/reminderService');
 
 // ─── Admin Login ────────────────────────────────────────────────────────────
@@ -218,8 +220,8 @@ const getDashboard = async (req, res) => {
 // ─── Student List ────────────────────────────────────────────────────────────
 const getStudents = async (req, res) => {
   try {
-    const page = parseInt(req.query.page) || 1;
-    const limit = parseInt(req.query.limit) || 15;
+    const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+    const limit = parseInt(req.query.limit, 10) || 15;
     const skip = (page - 1) * limit;
     const search = (req.query.search || '').trim();
     const status = req.query.status || '';
@@ -229,21 +231,34 @@ const getStudents = async (req, res) => {
     const sortBy = req.query.sort || '-createdAt';
 
     const query = {};
+    if (status === 'archived') {
+      query.$or = [{ isDeleted: true }, { accountStatus: 'archived' }];
+    } else {
+      query.isDeleted = { $ne: true };
+      if (status) query.accountStatus = status;
+    }
 
     if (search) {
-      query.$or = [
-        { fullName: { $regex: search, $options: 'i' } },
-        { email: { $regex: search, $options: 'i' } },
-        { mobile: { $regex: search, $options: 'i' } },
-        { studentId: { $regex: search, $options: 'i' } },
-      ];
+      const rx = new RegExp(search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+      const searchCond = {
+        $or: [
+          { fullName: rx },
+          { email: rx },
+          { mobile: rx },
+          { studentId: rx },
+        ],
+      };
+      if (query.$or) {
+        query.$and = [{ $or: query.$or }, searchCond];
+        delete query.$or;
+      } else {
+        query.$or = searchCond.$or;
+      }
     }
-    if (status) query.accountStatus = status;
     if (method) query.paymentMethod = method;
     if (payment) query.paymentStatus = payment;
     if (approval) query.approvalStatus = approval;
 
-    // Sorting options
     let sortObj = { createdAt: -1 };
     if (sortBy === 'createdAt') sortObj = { createdAt: 1 };
     else if (sortBy === 'fullName') sortObj = { fullName: 1 };
@@ -251,21 +266,34 @@ const getStudents = async (req, res) => {
     else if (sortBy === '-joiningDate') sortObj = { joiningDate: -1 };
     else if (sortBy === 'joiningDate') sortObj = { joiningDate: 1 };
 
-    const [students, total] = await Promise.all([
+    const [students, total, plans, seats, activeBookings] = await Promise.all([
       Student.find(query)
         .sort(sortObj)
         .skip(skip)
         .limit(limit)
-        .select('-password'),
+        .select('-password -resetOtpHash')
+        .lean(),
       Student.countDocuments(query),
+      Plan.find({ isArchived: { $ne: true }, isActive: true }).sort({ durationDays: 1, price: 1 }).lean(),
+      Seat.find().sort({ seatNumber: 1 }).lean(),
+      Booking.find({ status: 'active' }).select('student seat seatNumber').lean(),
     ]);
+
+    const seatByStudent = {};
+    activeBookings.forEach((b) => {
+      if (b.student) seatByStudent[String(b.student)] = b.seatNumber;
+    });
 
     const totalPages = Math.ceil(total / limit);
 
     res.render('admin/students', {
-      title: 'Manage Students',
+      title: 'Students',
       admin: req.admin,
+      isSuperAdmin: req.admin?.role === 'superadmin',
       students,
+      seatByStudent,
+      plans,
+      seats,
       total,
       page,
       totalPages,
@@ -287,7 +315,7 @@ const getStudents = async (req, res) => {
 // ─── Student Detail ──────────────────────────────────────────────────────────
 const getStudentDetail = async (req, res) => {
   try {
-    const student = await Student.findById(req.params.id).select('-password');
+    const student = await Student.findById(req.params.id).select('-password -resetOtpHash');
     if (!student) {
       return res.status(404).render('error', { message: 'Student not found', title: 'Not Found' });
     }
@@ -296,22 +324,29 @@ const getStudentDetail = async (req, res) => {
     if (student.studentId) emailQuery.push({ studentId: student.studentId });
     if (student.email) emailQuery.push({ recipientEmail: student.email.toLowerCase() });
 
-    const [payments, bookings, emailLogs] = await Promise.all([
+    const [payments, bookings, emailLogs, plans, seats] = await Promise.all([
       Payment.find({ student: student._id }).populate('cashVerifiedBy', 'name email').sort({ createdAt: -1 }),
       Booking.find({ student: student._id }).populate('seat').sort({ createdAt: -1 }),
       EmailLog.find({ $or: emailQuery }).sort({ createdAt: -1 }).lean(),
+      Plan.find({ isArchived: { $ne: true }, isActive: true }).sort({ durationDays: 1, price: 1 }).lean(),
+      Seat.find().sort({ seatNumber: 1 }).lean(),
     ]);
 
     const payment = payments[0] || null;
+    const activeBooking = bookings.find((b) => b.status === 'active') || null;
 
     res.render('admin/student-details', {
       title: `${student.fullName}`,
       admin: req.admin,
+      isSuperAdmin: req.admin?.role === 'superadmin',
       student,
       payment,
       payments,
       bookings,
+      activeBooking,
       emailLogs,
+      plans,
+      seats,
       activeTab: req.query.tab || 'overview',
       libraryName: process.env.LIBRARY_NAME || 'SR Library',
     });
@@ -576,45 +611,180 @@ const deactivateStudent = async (req, res) => {
   }
 };
 
-// ─── Delete Student ──────────────────────────────────────────────────────────
+// ─── Free Seat & Cancel Active Bookings Helper ───────────────────────────────
+const releaseStudentSeatsAndBookings = async (studentId, cancelNote = 'Student removed/archived by admin') => {
+  const activeBookings = await Booking.find({ student: studentId, status: 'active' });
+  for (const b of activeBookings) {
+    if (b.seat) {
+      await Seat.findByIdAndUpdate(b.seat, {
+        status: 'available',
+        currentBooking: null,
+        currentStudent: null,
+      });
+    }
+  }
+  await Seat.updateMany(
+    { currentStudent: studentId },
+    { status: 'available', currentBooking: null, currentStudent: null }
+  );
+  await Booking.updateMany(
+    { student: studentId, status: 'active' },
+    { status: 'cancelled', notes: cancelNote }
+  );
+};
+
+// ─── Delete / Archive Student ────────────────────────────────────────────────
 const deleteStudent = async (req, res) => {
   try {
-    const student = await Student.findByIdAndDelete(req.params.id);
+    const mode = req.body?.mode === 'permanent' ? 'permanent' : 'archive';
+    const student = await Student.findById(req.params.id);
     if (!student) {
       return res.status(404).json({ success: false, message: 'Student not found or already deleted' });
     }
 
-    // Safe Deletion: Free any active seats held by this student
-    const activeBookings = await Booking.find({ student: req.params.id, status: 'active' });
-    for (const b of activeBookings) {
-      if (b.seat) {
-        await Seat.findByIdAndUpdate(b.seat, {
-          status: 'available',
-          currentBooking: null,
-          currentStudent: null,
+    if (mode === 'permanent') {
+      if (req.admin?.role !== 'superadmin') {
+        return res.status(403).json({
+          success: false,
+          message: 'Only a Super Admin can permanently delete a student. You may archive the record instead.',
         });
       }
+      const expectedConfirm = (student.studentId || student.email || '').trim();
+      const typedConfirm = String(req.body?.confirmStudentId || '').trim();
+      if (!expectedConfirm || typedConfirm.toLowerCase() !== expectedConfirm.toLowerCase()) {
+        return res.status(400).json({
+          success: false,
+          message: `Confirmation failed. Please type "${expectedConfirm}" exactly to permanently delete.`,
+        });
+      }
+
+      await releaseStudentSeatsAndBookings(student._id, 'Student permanently deleted by Super Admin');
+      await Payment.updateMany(
+        { student: student._id },
+        { $set: { cashVerificationNote: `Account permanently deleted (${student.studentId || student.fullName}): payment retained for audit` } }
+      );
+      await Student.findByIdAndDelete(student._id);
+
+      await logActivity({
+        req,
+        action: 'student_deleted',
+        entityType: 'student',
+        entityId: student._id,
+        entityLabel: `${student.fullName} (${student.studentId || 'No ID'})`,
+        details: `Permanently deleted student; freed seat and cancelled active bookings`,
+      });
+
+      return res.json({
+        success: true,
+        mode: 'permanent',
+        message: `Student "${student.fullName}" (${student.studentId || 'N/A'}) permanently deleted.`,
+      });
     }
 
-    // Mark bookings as cancelled rather than purging audit history
-    await Booking.updateMany(
-      { student: req.params.id, status: 'active' },
-      { status: 'cancelled', notes: 'Student account deleted by admin' }
-    );
+    // Soft delete (Archive)
+    await releaseStudentSeatsAndBookings(student._id, 'Student archived by admin');
+    await Student.findByIdAndUpdate(student._id, {
+      $set: {
+        isDeleted: true,
+        deletedAt: new Date(),
+        deletedBy: req.admin?._id || null,
+        accountStatus: 'archived',
+      },
+    });
 
-    // Keep payment audit history intact with student metadata note
-    await Payment.updateMany(
-      { student: req.params.id },
-      { $set: { cashVerificationNote: 'Account deleted: payment record preserved for audit' } }
-    );
+    await logActivity({
+      req,
+      action: 'student_archived',
+      entityType: 'student',
+      entityId: student._id,
+      entityLabel: `${student.fullName} (${student.studentId || 'No ID'})`,
+      details: `Archived student (restorable), freed assigned seat and cancelled active bookings`,
+    });
 
     res.json({
       success: true,
-      message: `Student "${student.fullName}" (${student.studentId || 'N/A'}) deleted successfully. Seat occupancy freed and financial audit history preserved.`,
+      mode: 'archive',
+      message: `Student "${student.fullName}" (${student.studentId || 'N/A'}) archived successfully.`,
     });
   } catch (err) {
     console.error('Delete student error:', err);
     res.status(500).json({ success: false, message: err.message || 'Server error deleting student' });
+  }
+};
+
+// ─── Restore Archived Student ────────────────────────────────────────────────
+const restoreStudent = async (req, res) => {
+  try {
+    const student = await Student.findByIdAndUpdate(
+      req.params.id,
+      { $set: { isDeleted: false, deletedAt: null, deletedBy: null, accountStatus: 'active' } },
+      { new: true }
+    );
+    if (!student) {
+      return res.status(404).json({ success: false, message: 'Student not found' });
+    }
+
+    await logActivity({
+      req,
+      action: 'student_restored',
+      entityType: 'student',
+      entityId: student._id,
+      entityLabel: `${student.fullName} (${student.studentId || 'No ID'})`,
+      details: `Restored archived student to active status`,
+    });
+
+    res.json({ success: true, message: `Student "${student.fullName}" restored successfully.` });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message || 'Failed to restore student' });
+  }
+};
+
+// ─── Admin Fallback: Reset Student Password ──────────────────────────────────
+const resetStudentPassword = async (req, res) => {
+  try {
+    const student = await Student.findById(req.params.id);
+    if (!student) {
+      return res.status(404).json({ success: false, message: 'Student not found' });
+    }
+
+    const tempPassword = 'SR' + crypto.randomBytes(4).toString('hex').toUpperCase();
+    student.password = tempPassword;
+    student.passwordChangedAt = new Date();
+    student.resetOtpHash = null;
+    student.resetOtpExpiresAt = null;
+    student.resetOtpAttempts = 0;
+    student.resetOtpLockedUntil = null;
+    await student.save({ validateModifiedOnly: true });
+
+    let emailed = false;
+    let emailMessage = '';
+    if (req.body?.sendEmail && student.email) {
+      const emailRes = await sendTempPasswordEmail(student, tempPassword);
+      emailed = Boolean(emailRes.success);
+      emailMessage = emailRes.message || '';
+    }
+
+    await logActivity({
+      req,
+      action: 'student_password_reset',
+      entityType: 'student',
+      entityId: student._id,
+      entityLabel: `${student.fullName} (${student.studentId || 'No ID'})`,
+      details: `Admin generated temporary password${emailed ? ' and emailed to student' : ''}`,
+    });
+
+    res.json({
+      success: true,
+      tempPassword,
+      emailed,
+      emailMessage,
+      message: emailed
+        ? `Temporary password generated and emailed to ${student.email}.`
+        : `Temporary password generated for ${student.fullName}. Copy it now—it will not be shown again.`,
+    });
+  } catch (err) {
+    console.error('Reset student password error:', err);
+    res.status(500).json({ success: false, message: err.message || 'Error resetting password' });
   }
 };
 
@@ -775,18 +945,23 @@ const resendEmail = async (req, res) => {
 // ─── Get Student JSON (for Edit Modals) ──────────────────────────────────────
 const getStudentJson = async (req, res) => {
   try {
-    const student = await Student.findById(req.params.id).select('-password');
+    const student = await Student.findById(req.params.id).select('-password -resetOtpHash');
     if (!student) {
       return res.status(404).json({ success: false, message: 'Student not found' });
     }
-    res.json({ success: true, student });
+    const [activeBooking, plans, seats] = await Promise.all([
+      Booking.findOne({ student: student._id, status: 'active' }).populate('seat').lean(),
+      Plan.find({ isArchived: { $ne: true }, isActive: true }).sort({ durationDays: 1, price: 1 }).lean(),
+      Seat.find().sort({ seatNumber: 1 }).select('seatNumber section status currentStudent').lean(),
+    ]);
+    res.json({ success: true, student, activeBooking, plans, seats });
   } catch (err) {
     console.error('getStudentJson error:', err);
     res.status(500).json({ success: false, message: err.message || 'Error fetching student details' });
   }
 };
 
-// ─── Edit Student (Admin) ─────────────────────────────────────────────────────
+// ─── Edit Student (Admin — Partial Update, Optional Legacy Fields) ───────────
 const updateStudent = async (req, res) => {
   try {
     const student = await Student.findById(req.params.id);
@@ -794,100 +969,246 @@ const updateStudent = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Student not found' });
     }
 
-    const body = req.body;
+    const body = req.body || {};
+    const updateFields = {};
+    const changedLabels = [];
 
-    // 1. Validate required fields
-    if (!body.fullName || !body.fullName.trim()) {
-      return res.status(400).json({ success: false, message: 'Full name is required.' });
-    }
-    if (!body.parentName || !body.parentName.trim()) {
-      return res.status(400).json({ success: false, message: "Father's/Mother's name is required." });
-    }
-    if (!body.mobile || !body.mobile.trim()) {
-      return res.status(400).json({ success: false, message: 'Mobile number is required.' });
-    }
-    if (!body.email || !body.email.trim()) {
-      return res.status(400).json({ success: false, message: 'Email address is required.' });
-    }
-
-    // 2. Validate format: 10-digit mobile
-    const cleanedMobile = body.mobile.trim().replace(/\D/g, '');
-    if (cleanedMobile.length !== 10) {
-      return res.status(400).json({ success: false, message: 'Mobile number must be exactly 10 digits.' });
-    }
-
-    // 3. Validate format: email
-    const cleanedEmail = body.email.toLowerCase().trim();
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(cleanedEmail)) {
-      return res.status(400).json({ success: false, message: 'Please provide a valid email address.' });
-    }
-
-    // 4. Check duplicate email (excluding this student)
-    if (cleanedEmail !== student.email) {
-      const dupEmail = await Student.findOne({ email: cleanedEmail, _id: { $ne: student._id } });
-      if (dupEmail) {
-        return res.status(400).json({
-          success: false,
-          message: `The email "${cleanedEmail}" is already in use by student ${dupEmail.studentId || dupEmail.fullName}.`,
-        });
+    if (body.fullName !== undefined) {
+      const fullName = String(body.fullName).trim();
+      if (fullName.length < 2) {
+        return res.status(400).json({ success: false, message: 'Full name must be at least 2 characters.' });
       }
+      if (fullName !== student.fullName) changedLabels.push('name');
+      updateFields.fullName = fullName;
     }
 
-    // 5. Check duplicate mobile (excluding this student)
-    if (cleanedMobile !== student.mobile) {
-      const dupMobile = await Student.findOne({ mobile: cleanedMobile, _id: { $ne: student._id } });
-      if (dupMobile) {
-        return res.status(400).json({
-          success: false,
-          message: `The mobile number "${cleanedMobile}" is already in use by student ${dupMobile.studentId || dupMobile.fullName}.`,
-        });
+    if (body.mobile !== undefined) {
+      const cleanedMobile = String(body.mobile).trim().replace(/\D/g, '');
+      if (cleanedMobile.length !== 10) {
+        return res.status(400).json({ success: false, message: 'Mobile number must be exactly 10 digits.' });
       }
-    }
-
-    // 6. Update permitted registration details only
-    student.fullName = body.fullName.trim();
-    student.parentName = body.parentName.trim();
-    student.mobile = cleanedMobile;
-    student.email = cleanedEmail;
-
-    if (body.dateOfBirth) student.dateOfBirth = new Date(body.dateOfBirth);
-    if (body.gender && ['male', 'female', 'other'].includes(body.gender)) student.gender = body.gender;
-    if (body.address) student.address = body.address.trim();
-    if (body.emergencyContact !== undefined) student.emergencyContact = body.emergencyContact.trim();
-    if (body.idProofType) student.idProofType = body.idProofType.trim();
-    if (body.idProofNumber !== undefined) student.idProofNumber = body.idProofNumber.trim();
-    if (body.educationLevel) student.educationLevel = body.educationLevel.trim();
-    if (body.preparingFor) student.preparingFor = body.preparingFor.trim();
-    if (body.membershipSlot) student.membershipSlot = body.membershipSlot.trim();
-    if (body.subscriptionPlan) student.subscriptionPlan = body.subscriptionPlan.trim();
-    if (body.slotTiming) {
-      student.slotTiming = body.slotTiming.trim();
-    } else if (!student.slotTiming) {
-      student.slotTiming = '6:00 AM - 10:00 PM (Full Day)';
-    }
-    if (body.joiningDate) student.joiningDate = new Date(body.joiningDate);
-
-    // Keep Student ID, paymentStatus, approvalStatus, accountStatus strictly untouched here!
-
-    await student.save();
-
-    // Sync student name, mobile, email in active Booking documents
-    try {
-      await Booking.updateMany(
-        { student: student._id },
-        {
-          studentName: student.fullName,
-          studentMobile: student.mobile,
-          studentEmail: student.email,
+      if (cleanedMobile !== student.mobile) {
+        const dupMobile = await Student.findOne({ mobile: cleanedMobile, _id: { $ne: student._id } });
+        if (dupMobile) {
+          return res.status(400).json({
+            success: false,
+            message: `Mobile "${cleanedMobile}" is already in use by ${dupMobile.studentId || dupMobile.fullName}.`,
+          });
         }
-      );
-    } catch (_) {}
+        changedLabels.push('mobile');
+      }
+      updateFields.mobile = cleanedMobile;
+    }
+
+    if (body.email !== undefined) {
+      const cleanedEmail = String(body.email).toLowerCase().trim();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanedEmail)) {
+        return res.status(400).json({ success: false, message: 'Please provide a valid email address.' });
+      }
+      if (cleanedEmail !== student.email) {
+        const dupEmail = await Student.findOne({ email: cleanedEmail, _id: { $ne: student._id } });
+        if (dupEmail) {
+          return res.status(400).json({
+            success: false,
+            message: `Email "${cleanedEmail}" is already in use by ${dupEmail.studentId || dupEmail.fullName}.`,
+          });
+        }
+        changedLabels.push('email');
+      }
+      updateFields.email = cleanedEmail;
+    }
+
+    if (body.emergencyContact !== undefined) {
+      const ec = String(body.emergencyContact).trim();
+      if (ec) {
+        const ecClean = ec.replace(/\D/g, '');
+        if (ecClean.length !== 10) {
+          return res.status(400).json({ success: false, message: 'Emergency contact must be a 10-digit number (or left blank).' });
+        }
+        updateFields.emergencyContact = ecClean;
+      } else {
+        updateFields.emergencyContact = '';
+      }
+    }
+
+    if (body.parentName !== undefined) updateFields.parentName = String(body.parentName).trim();
+    if (body.dateOfBirth !== undefined) {
+      updateFields.dateOfBirth = body.dateOfBirth ? new Date(body.dateOfBirth) : null;
+    }
+    if (body.gender !== undefined) {
+      if (body.gender && !['male', 'female', 'other'].includes(body.gender)) {
+        return res.status(400).json({ success: false, message: 'Invalid gender selection.' });
+      }
+      updateFields.gender = body.gender || 'male';
+    }
+    if (body.address !== undefined) updateFields.address = String(body.address).trim();
+    if (body.idProofType !== undefined) updateFields.idProofType = String(body.idProofType).trim();
+    if (body.idProofNumber !== undefined) updateFields.idProofNumber = String(body.idProofNumber).trim();
+    if (body.educationLevel !== undefined) updateFields.educationLevel = String(body.educationLevel).trim();
+    if (body.preparingFor !== undefined) updateFields.preparingFor = String(body.preparingFor).trim();
+    if (body.membershipSlot !== undefined) updateFields.membershipSlot = String(body.membershipSlot).trim();
+    if (body.slotTiming !== undefined) updateFields.slotTiming = String(body.slotTiming).trim();
+    if (body.notes !== undefined) updateFields.notes = String(body.notes).trim();
+
+    if (body.joiningDate !== undefined && body.joiningDate) {
+      const jd = new Date(body.joiningDate);
+      if (isNaN(jd.getTime())) {
+        return res.status(400).json({ success: false, message: 'Invalid joining date.' });
+      }
+      updateFields.joiningDate = jd;
+    }
+
+    const requestedStatus = body.accountStatus !== undefined ? body.accountStatus : body.status;
+    if (requestedStatus !== undefined && requestedStatus !== '') {
+      const allowedStatuses = ['pending', 'active', 'inactive', 'rejected', 'expired', 'archived'];
+      if (!allowedStatuses.includes(requestedStatus)) {
+        return res.status(400).json({ success: false, message: 'Invalid account status.' });
+      }
+      updateFields.accountStatus = requestedStatus;
+      updateFields.isDeleted = requestedStatus === 'archived';
+      if (requestedStatus !== student.accountStatus) changedLabels.push('status');
+    }
+
+    // Plan selection (supports subscriptionPlan string or planId)
+    let matchedPlan = null;
+    const requestedPlan = body.plan !== undefined ? body.plan : body.subscriptionPlan;
+    if (body.planId) {
+      matchedPlan = await Plan.findById(body.planId).catch(() => null);
+    }
+    if (!matchedPlan && requestedPlan) {
+      matchedPlan = await Plan.findOne({ name: String(requestedPlan).trim() }).catch(() => null);
+    }
+    if (requestedPlan !== undefined) {
+      updateFields.subscriptionPlan = matchedPlan ? matchedPlan.name : String(requestedPlan).trim();
+      if (matchedPlan) {
+        updateFields.planId = matchedPlan._id;
+        updateFields.totalFee = matchedPlan.price + (student.registrationFee || 150);
+        const startD = updateFields.joiningDate || student.planStartDate || student.joiningDate || new Date();
+        updateFields.planStartDate = startD;
+        updateFields.planEndDate = new Date(new Date(startD).getTime() + matchedPlan.durationDays * 24 * 60 * 60 * 1000);
+      }
+      if (updateFields.subscriptionPlan !== student.subscriptionPlan) changedLabels.push('plan');
+    }
+
+    // Apply partial update with $set so missing legacy fields never cause validation errors
+    const updatedStudent = await Student.findByIdAndUpdate(
+      student._id,
+      { $set: updateFields },
+      { new: true, runValidators: true, context: 'query' }
+    ).select('-password -resetOtpHash');
+
+    // Seat assignment / change / unassignment if seatId was sent
+    const requestedSeat = body.seatId !== undefined ? body.seatId : body.seat;
+    if (requestedSeat !== undefined) {
+      const seatVal = String(requestedSeat || '').trim();
+      const currentActiveBooking = await Booking.findOne({ student: student._id, status: 'active' });
+
+      if (!seatVal || seatVal === 'none') {
+        if (currentActiveBooking) {
+          currentActiveBooking.status = 'cancelled';
+          currentActiveBooking.notes = 'Seat unassigned during student edit';
+          await currentActiveBooking.save();
+          if (currentActiveBooking.seat) {
+            await Seat.findByIdAndUpdate(currentActiveBooking.seat, {
+              status: 'available',
+              currentBooking: null,
+              currentStudent: null,
+            });
+          }
+          changedLabels.push('seat unassigned');
+        }
+      } else {
+        const seatQuery = /^[0-9a-fA-F]{24}$/.test(seatVal)
+          ? { _id: seatVal }
+          : { seatNumber: seatVal.toUpperCase() };
+        const targetSeat = await Seat.findOne(seatQuery);
+        if (!targetSeat) {
+          return res.status(404).json({ success: false, message: 'Selected seat not found.' });
+        }
+
+        const alreadyOnThisSeat =
+          currentActiveBooking && String(currentActiveBooking.seat) === String(targetSeat._id);
+
+        if (!alreadyOnThisSeat) {
+          // Atomically claim target seat ONLY if available (prevents double booking)
+          const claimedSeat = await Seat.findOneAndUpdate(
+            { _id: targetSeat._id, status: 'available' },
+            { status: 'occupied', currentStudent: updatedStudent._id },
+            { new: true }
+          );
+          if (!claimedSeat) {
+            return res.status(409).json({
+              success: false,
+              message: `Seat ${targetSeat.seatNumber} is currently ${targetSeat.status} and cannot be assigned.`,
+            });
+          }
+
+          if (currentActiveBooking) {
+            currentActiveBooking.status = 'completed';
+            await currentActiveBooking.save();
+            if (currentActiveBooking.seat) {
+              await Seat.findByIdAndUpdate(currentActiveBooking.seat, {
+                status: 'available',
+                currentBooking: null,
+                currentStudent: null,
+              });
+            }
+          }
+
+          const bookingCode = 'BK' + Date.now().toString().slice(-6) + Math.random().toString(36).substring(2, 5).toUpperCase();
+          const startDate = updatedStudent.planStartDate || updatedStudent.joiningDate || new Date();
+          const endDate = updatedStudent.planEndDate || new Date(new Date(startDate).getTime() + 30 * 24 * 60 * 60 * 1000);
+          const newBooking = await Booking.create({
+            bookingId: bookingCode,
+            student: updatedStudent._id,
+            studentName: updatedStudent.fullName,
+            studentMobile: updatedStudent.mobile,
+            studentEmail: updatedStudent.email,
+            seat: claimedSeat._id,
+            seatNumber: claimedSeat.seatNumber,
+            bookingDate: new Date(),
+            startDate,
+            endDate,
+            slot: updatedStudent.membershipSlot || 'Full Day (6:00 AM - 11:00 PM)',
+            planId: matchedPlan?._id || updatedStudent.planId || null,
+            plan: updatedStudent.subscriptionPlan || '1 Month Plan',
+            duration: matchedPlan?.durationLabel || '1 Month',
+            amount: matchedPlan?.price || 1000,
+            status: 'active',
+            notes: 'Assigned via Student Edit',
+          });
+
+          claimedSeat.currentBooking = newBooking._id;
+          await claimedSeat.save();
+          changedLabels.push(`seat ${claimedSeat.seatNumber}`);
+        }
+      }
+    }
+
+    // Sync student details in Booking documents
+    await Booking.updateMany(
+      { student: updatedStudent._id, status: 'active' },
+      {
+        studentName: updatedStudent.fullName,
+        studentMobile: updatedStudent.mobile,
+        studentEmail: updatedStudent.email,
+        plan: updatedStudent.subscriptionPlan,
+      }
+    ).catch(() => {});
+
+    await logActivity({
+      req,
+      action: 'student_updated',
+      entityType: 'student',
+      entityId: updatedStudent._id,
+      entityLabel: `${updatedStudent.fullName} (${updatedStudent.studentId || 'No ID'})`,
+      details: `Updated student fields${changedLabels.length ? ': ' + changedLabels.join(', ') : ''}`,
+    });
 
     res.json({
       success: true,
-      message: `Student details for "${student.fullName}" updated successfully!`,
-      student,
+      message: `Student details for "${updatedStudent.fullName}" updated successfully!`,
+      student: updatedStudent,
     });
   } catch (err) {
     console.error('Update student error:', err);
@@ -962,28 +1283,56 @@ const retryEmail = async (req, res) => {
 };
 
 // ─── Seat Management ─────────────────────────────────────────────────────────
+const normalizeSeatsAndSync = async () => {
+  // Fix any invalid legacy 'booked' status seats with no active booking
+  await Seat.updateMany(
+    { status: 'booked', currentBooking: null },
+    { $set: { status: 'available', currentStudent: null } }
+  );
+  // If any seat had 'booked' with an active booking, normalize status to 'occupied'
+  await Seat.updateMany(
+    { status: 'booked', currentBooking: { $ne: null } },
+    { $set: { status: 'occupied' } }
+  );
+};
+
 const getSeats = async (req, res) => {
   try {
-    const [seats, totalSeats, availableSeats, occupiedSeats, lockedSeats, activeStudents] = await Promise.all([
+    await normalizeSeatsAndSync();
+
+    const [rawSeats, activeBookings, allStudents, plans] = await Promise.all([
       Seat.find()
-        .sort({ seatNumber: 1 })
         .populate({
           path: 'currentBooking',
-          select: 'bookingId studentName studentMobile studentEmail bookingDate slot plan status',
+          select: 'bookingId studentName studentMobile studentEmail bookingDate startDate endDate slot plan paymentStatus status',
         })
-        .populate('currentStudent', 'fullName studentId mobile email'),
-      Seat.countDocuments(),
-      Seat.countDocuments({ status: 'available' }),
-      Seat.countDocuments({ status: 'occupied' }),
-      Seat.countDocuments({ status: { $in: ['maintenance', 'locked'] } }),
-      Student.find({ accountStatus: 'active' }).select('fullName studentId mobile email').sort({ fullName: 1 }),
+        .populate('currentStudent', 'fullName studentId mobile email subscriptionPlan paymentStatus accountStatus')
+        .lean(),
+      Booking.find({ status: 'active' }).select('student seat seatNumber').lean(),
+      Student.find({ isDeleted: { $ne: true }, accountStatus: { $in: ['active', 'pending'] } })
+        .select('fullName studentId mobile email subscriptionPlan paymentStatus accountStatus')
+        .sort({ fullName: 1 })
+        .lean(),
+      Plan.find({ isArchived: { $ne: true }, isActive: true }).sort({ durationDays: 1, price: 1 }).lean(),
     ]);
 
+    const seats = rawSeats.sort((a, b) => Number(a.seatNumber) - Number(b.seatNumber));
+    const totalSeats = seats.length;
+    const availableSeats = seats.filter((s) => s.status === 'available').length;
+    const occupiedSeats = seats.filter((s) => s.status === 'occupied').length;
+    const lockedSeats = seats.filter((s) => s.status === 'locked' || s.status === 'maintenance').length;
+
+    const seatedStudentIds = new Set(activeBookings.map((b) => String(b.student)));
+    const studentsWithoutSeat = allStudents.filter((st) => !seatedStudentIds.has(String(st._id)));
+    const availableSeatsList = seats.filter((s) => s.status === 'available');
+
     res.render('admin/seats', {
-      title: 'Seat Management',
+      title: 'Seats',
       admin: req.admin,
       seats,
-      activeStudents: activeStudents || [],
+      studentsWithoutSeat,
+      availableSeatsList,
+      plans,
       stats: {
         totalSeats,
         availableSeats,
@@ -998,95 +1347,263 @@ const getSeats = async (req, res) => {
   }
 };
 
-// ─── Update Seat Status & Reassign ────────────────────────────────────────────
+// ─── Update Seat Status, Assign, Change Seat, Lock/Unlock, Extend ───────────
 const updateSeatStatus = async (req, res) => {
   try {
-    const { status, notes, reassignStudentId } = req.body;
+    const body = req.body || {};
+    const action = body.action || (body.reassignStudentId ? 'assign' : '');
     const seat = await Seat.findById(req.params.id);
     if (!seat) return res.status(404).json({ success: false, message: 'Seat not found' });
 
-    // Handle Direct Admin Seat Reassignment
-    if (reassignStudentId) {
-      let student = null;
-      if (reassignStudentId.match(/^[0-9a-fA-F]{24}$/)) {
-        student = await Student.findById(reassignStudentId);
+    // 1. ASSIGN STUDENT TO AVAILABLE SEAT (Double-booking protected)
+    if (action === 'assign') {
+      const targetStudentId = body.studentId || body.reassignStudentId;
+      if (!targetStudentId) {
+        return res.status(400).json({ success: false, message: 'Please select a student to assign.' });
       }
-      if (!student) {
-        student = await Student.findOne({ studentId: reassignStudentId.toUpperCase().trim() });
+      const student = /^[0-9a-fA-F]{24}$/.test(String(targetStudentId))
+        ? await Student.findById(targetStudentId)
+        : await Student.findOne({ studentId: String(targetStudentId).toUpperCase().trim() });
+
+      if (!student || student.isDeleted) {
+        return res.status(404).json({ success: false, message: 'Selected student not found.' });
       }
 
-      if (!student) {
-        return res.status(404).json({ success: false, message: 'Student not found for reassignment' });
-      }
-
-      // Free previous seat held by this student if any
-      const previousBooking = await Booking.findOne({ student: student._id, status: 'active' });
-      if (previousBooking && String(previousBooking.seat) !== String(seat._id)) {
-        previousBooking.status = 'completed';
-        await previousBooking.save();
-        await Seat.findByIdAndUpdate(previousBooking.seat, {
-          status: 'available',
-          currentBooking: null,
-          currentStudent: null,
+      const existingStudentBooking = await Booking.findOne({ student: student._id, status: 'active' });
+      if (existingStudentBooking && String(existingStudentBooking.seat) !== String(seat._id)) {
+        return res.status(409).json({
+          success: false,
+          message: `${student.fullName} already holds Seat ${existingStudentBooking.seatNumber}. Free or change that seat first.`,
         });
       }
 
-      // Free previous occupant of this desk if any
-      if (seat.currentBooking && String(seat.currentStudent) !== String(student._id)) {
-        await Booking.findByIdAndUpdate(seat.currentBooking, { status: 'completed' });
+      // Atomic claim: prevents race-condition double booking
+      const claimedSeat = await Seat.findOneAndUpdate(
+        { _id: seat._id, status: 'available' },
+        { status: 'occupied', currentStudent: student._id, lockReason: '' },
+        { new: true }
+      );
+      if (!claimedSeat) {
+        return res.status(409).json({
+          success: false,
+          message: `Seat ${seat.seatNumber} is no longer available (current status: ${seat.status}).`,
+        });
       }
 
+      let planDoc = null;
+      if (body.planId) planDoc = await Plan.findById(body.planId).catch(() => null);
+      if (!planDoc && body.planName) planDoc = await Plan.findOne({ name: String(body.planName).trim() }).catch(() => null);
+      if (!planDoc && student.subscriptionPlan) {
+        planDoc = await Plan.findOne({ name: student.subscriptionPlan }).catch(() => null);
+      }
+
+      const startDate = body.startDate ? new Date(body.startDate) : new Date();
+      const durationDays = planDoc?.durationDays || 30;
+      const endDate = body.endDate
+        ? new Date(body.endDate)
+        : new Date(startDate.getTime() + durationDays * 24 * 60 * 60 * 1000);
+
       const bookingCode = 'BK' + Date.now().toString().slice(-6) + Math.random().toString(36).substring(2, 5).toUpperCase();
-      const booking = new Booking({
+      const booking = await Booking.create({
         bookingId: bookingCode,
         student: student._id,
         studentName: student.fullName,
         studentMobile: student.mobile,
         studentEmail: student.email,
-        seat: seat._id,
-        seatNumber: seat.seatNumber,
+        seat: claimedSeat._id,
+        seatNumber: claimedSeat.seatNumber,
         bookingDate: new Date(),
-        slot: student.membershipSlot || 'Full Day (6:00 AM - 11:00 PM)',
-        plan: student.subscriptionPlan || 'Monthly Membership',
+        startDate,
+        endDate,
+        slot: student.membershipSlot || planDoc?.slotLabel || 'Full Day (6:00 AM - 11:00 PM)',
+        planId: planDoc?._id || student.planId || null,
+        plan: planDoc?.name || body.planName || student.subscriptionPlan || '1 Month Plan',
+        duration: planDoc?.durationLabel || `${durationDays} Days`,
+        amount: planDoc?.price || 1000,
+        paymentStatus: ['paid', 'pending', 'included_in_membership'].includes(body.paymentStatus)
+          ? body.paymentStatus
+          : 'included_in_membership',
         status: 'active',
-        notes: notes || 'Assigned / corrected by Admin',
+        notes: body.notes || 'Assigned from Seat Management',
       });
-      await booking.save();
 
-      seat.status = 'occupied';
-      seat.currentBooking = booking._id;
-      seat.currentStudent = student._id;
-      await seat.save();
+      claimedSeat.currentBooking = booking._id;
+      await claimedSeat.save();
+
+      await Student.findByIdAndUpdate(student._id, {
+        $set: {
+          planId: planDoc?._id || student.planId || null,
+          subscriptionPlan: booking.plan,
+          planStartDate: startDate,
+          planEndDate: endDate,
+        },
+      });
+
+      await logActivity({
+        req,
+        action: 'booking_created',
+        entityType: 'seat',
+        entityId: claimedSeat._id,
+        entityLabel: `Seat ${claimedSeat.seatNumber} → ${student.fullName}`,
+        details: `Assigned Seat ${claimedSeat.seatNumber} to ${student.fullName} (${student.studentId || 'Pending ID'}), plan: ${booking.plan}`,
+      });
 
       return res.json({
         success: true,
-        message: `Seat ${seat.seatNumber} successfully reassigned to ${student.fullName} (${student.studentId}).`,
+        message: `Seat ${claimedSeat.seatNumber} assigned to ${student.fullName} (${booking.plan}).`,
+        seatNumber: claimedSeat.seatNumber,
+        status: 'occupied',
+      });
+    }
+
+    // 2. CHANGE SEAT (Move current active booking to another available seat)
+    if (action === 'change_seat') {
+      const targetSeatId = body.targetSeatId;
+      if (!targetSeatId) {
+        return res.status(400).json({ success: false, message: 'Select a target available seat.' });
+      }
+      if (String(targetSeatId) === String(seat._id)) {
+        return res.status(400).json({ success: false, message: 'Student is already on this seat.' });
+      }
+
+      const targetSeat = await Seat.findOneAndUpdate(
+        { _id: targetSeatId, status: 'available' },
+        { status: 'occupied', currentStudent: seat.currentStudent, currentBooking: seat.currentBooking, lockReason: '' },
+        { new: true }
+      );
+      if (!targetSeat) {
+        return res.status(409).json({ success: false, message: 'Selected target seat is no longer available.' });
+      }
+
+      if (seat.currentBooking) {
+        await Booking.findByIdAndUpdate(seat.currentBooking, {
+          $set: { seat: targetSeat._id, seatNumber: targetSeat.seatNumber },
+        });
+      }
+
+      const oldSeatNum = seat.seatNumber;
+      seat.status = 'available';
+      seat.currentBooking = null;
+      seat.currentStudent = null;
+      await seat.save();
+
+      await logActivity({
+        req,
+        action: 'booking_seat_changed',
+        entityType: 'seat',
+        entityId: targetSeat._id,
+        entityLabel: `Seat ${oldSeatNum} → Seat ${targetSeat.seatNumber}`,
+        details: `Moved active booking from Seat ${oldSeatNum} to Seat ${targetSeat.seatNumber}`,
+      });
+
+      return res.json({
+        success: true,
+        message: `Moved occupant from Seat ${oldSeatNum} to Seat ${targetSeat.seatNumber}.`,
+      });
+    }
+
+    // 3. EXTEND / RENEW CURRENT OCCUPANCY
+    if (action === 'extend') {
+      if (!seat.currentBooking) {
+        return res.status(400).json({ success: false, message: 'No active booking found on this seat.' });
+      }
+      const booking = await Booking.findById(seat.currentBooking);
+      if (!booking) {
+        return res.status(404).json({ success: false, message: 'Active booking record not found.' });
+      }
+      const extraDays = Math.max(1, parseInt(body.extraDays, 10) || 30);
+      const baseEnd = booking.endDate && new Date(booking.endDate) > new Date() ? new Date(booking.endDate) : new Date();
+      const newEndDate = new Date(baseEnd.getTime() + extraDays * 24 * 60 * 60 * 1000);
+      booking.endDate = newEndDate;
+      if (body.planName) booking.plan = String(body.planName).trim();
+      await booking.save();
+
+      if (booking.student) {
+        await Student.findByIdAndUpdate(booking.student, { $set: { planEndDate: newEndDate } });
+      }
+
+      await logActivity({
+        req,
+        action: 'booking_extended',
+        entityType: 'booking',
+        entityId: booking._id,
+        entityLabel: `Seat ${seat.seatNumber} (${booking.studentName})`,
+        details: `Extended seat validity by ${extraDays} days until ${newEndDate.toISOString().slice(0, 10)}`,
+      });
+
+      return res.json({
+        success: true,
+        message: `Seat ${seat.seatNumber} booking extended by ${extraDays} days.`,
+      });
+    }
+
+    // 4. FREE SEAT (Complete active booking & mark seat available)
+    if (action === 'free' || body.status === 'available' || action === 'unlock') {
+      const wasLocked = seat.status === 'locked' || seat.status === 'maintenance';
+      if (seat.currentBooking) {
+        await Booking.findByIdAndUpdate(seat.currentBooking, { status: 'completed' });
+      }
+      seat.status = 'available';
+      seat.currentBooking = null;
+      seat.currentStudent = null;
+      seat.lockReason = '';
+      await seat.save();
+
+      await logActivity({
+        req,
+        action: 'seat_updated',
+        entityType: 'seat',
+        entityId: seat._id,
+        entityLabel: `Seat ${seat.seatNumber}`,
+        details: wasLocked ? `Unlocked Seat ${seat.seatNumber}` : `Freed Seat ${seat.seatNumber} and completed active booking`,
+      });
+
+      return res.json({
+        success: true,
+        message: wasLocked
+          ? `Seat ${seat.seatNumber} unlocked and marked Available.`
+          : `Seat ${seat.seatNumber} freed and marked Available.`,
         seatNumber: seat.seatNumber,
         status: seat.status,
       });
     }
 
-    // Status change (available, locked, maintenance)
-    seat.status = status;
-    if (status === 'available' || status === 'locked' || status === 'maintenance') {
-      if (seat.currentBooking) {
-        await Booking.findByIdAndUpdate(seat.currentBooking, { status: 'completed' });
+    // 5. LOCK SEAT / UPDATE LOCK REASON
+    if (action === 'lock' || body.status === 'locked' || body.status === 'maintenance') {
+      if (seat.status === 'occupied' && seat.currentBooking) {
+        return res.status(409).json({
+          success: false,
+          message: `Seat ${seat.seatNumber} is currently occupied. Free the seat before locking it.`,
+        });
       }
+      const nextStatus = body.status === 'maintenance' ? 'maintenance' : 'locked';
+      seat.status = nextStatus;
+      seat.lockReason = String(body.lockReason || body.notes || '').trim() || 'Locked by admin';
       seat.currentBooking = null;
       seat.currentStudent = null;
+      await seat.save();
+
+      await logActivity({
+        req,
+        action: 'seat_updated',
+        entityType: 'seat',
+        entityId: seat._id,
+        entityLabel: `Seat ${seat.seatNumber}`,
+        details: `Seat ${seat.seatNumber} ${nextStatus}: ${seat.lockReason}`,
+      });
+
+      return res.json({
+        success: true,
+        message: `Seat ${seat.seatNumber} locked (${seat.lockReason}).`,
+        seatNumber: seat.seatNumber,
+        status: seat.status,
+      });
     }
 
-    await seat.save();
-
-    res.json({
-      success: true,
-      message: `Seat ${seat.seatNumber} status updated to ${status}.`,
-      seatNumber: seat.seatNumber,
-      status: seat.status,
-    });
+    return res.status(400).json({ success: false, message: 'Invalid seat action.' });
   } catch (err) {
     console.error('Update seat status error:', err);
-    res.status(500).json({ success: false, message: 'Failed to update seat status: ' + err.message });
+    res.status(500).json({ success: false, message: 'Failed to update seat: ' + err.message });
   }
 };
 
@@ -1300,6 +1817,8 @@ module.exports = {
   activateStudent,
   deactivateStudent,
   deleteStudent,
+  restoreStudent,
+  resetStudentPassword,
   resendEmail,
   updateStudent,
   getStudentJson,

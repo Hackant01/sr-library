@@ -16,17 +16,17 @@ const studentSchema = new mongoose.Schema(
     },
     parentName: {
       type: String,
-      required: [true, "Father's/Mother's name is required"],
       trim: true,
+      default: '',
     },
     dateOfBirth: {
       type: Date,
-      required: [true, 'Date of birth is required'],
+      default: null,
     },
     gender: {
       type: String,
-      enum: ['male', 'female', 'other'],
-      required: [true, 'Gender is required'],
+      enum: ['male', 'female', 'other', ''],
+      default: 'male',
     },
     mobile: {
       type: String,
@@ -47,48 +47,48 @@ const studentSchema = new mongoose.Schema(
     },
     address: {
       type: String,
-      required: [true, 'Residential address is required'],
       trim: true,
+      default: '',
     },
     emergencyContact: {
       type: String,
-      required: [true, 'Emergency contact number is required'],
       trim: true,
+      default: '',
     },
     idProofType: {
       type: String,
-      required: [true, 'ID Proof type is required'],
       trim: true,
+      default: 'Aadhaar Card',
     },
     idProofNumber: {
       type: String,
-      required: [true, 'ID Proof number is required'],
       trim: true,
+      default: '',
     },
     educationLevel: {
       type: String,
-      required: [true, 'Education level is required'],
       trim: true,
+      default: '',
     },
     preparingFor: {
       type: String,
-      required: [true, 'Preparing for is required'],
       trim: true,
+      default: '',
     },
     membershipSlot: {
       type: String,
-      required: [true, 'Membership slot is required'],
       trim: true,
+      default: 'Full Day Slot (Unlimited)',
     },
     subscriptionPlan: {
       type: String,
-      required: [true, 'Subscription plan is required'],
       trim: true,
+      default: '1 Month Plan',
     },
     slotTiming: {
       type: String,
-      required: [true, 'Slot timing is required'],
       trim: true,
+      default: '6:00 AM - 10:00 PM (Full Day)',
     },
     declarationAccepted: {
       type: Boolean,
@@ -127,7 +127,7 @@ const studentSchema = new mongoose.Schema(
     },
     joiningDate: {
       type: Date,
-      required: [true, 'Joining date is required'],
+      default: Date.now,
     },
     registrationDate: {
       type: Date,
@@ -206,6 +206,35 @@ const studentSchema = new mongoose.Schema(
       ref: 'Admin',
       default: null,
     },
+    // Self-service password reset OTP & session invalidation
+    resetOtpHash: {
+      type: String,
+      default: null,
+    },
+    resetOtpExpiresAt: {
+      type: Date,
+      default: null,
+    },
+    resetOtpAttempts: {
+      type: Number,
+      default: 0,
+    },
+    resetOtpLockedUntil: {
+      type: Date,
+      default: null,
+    },
+    resetOtpLastSentAt: {
+      type: Date,
+      default: null,
+    },
+    resetOtpUsed: {
+      type: Boolean,
+      default: false,
+    },
+    passwordChangedAt: {
+      type: Date,
+      default: null,
+    },
   },
   { timestamps: true }
 );
@@ -223,10 +252,11 @@ studentSchema.methods.comparePassword = async function (candidatePassword) {
   return bcrypt.compare(candidatePassword, this.password);
 };
 
-// Remove password from JSON output
+// Remove password and sensitive reset hash from JSON output
 studentSchema.methods.toJSON = function () {
   const obj = this.toObject();
   delete obj.password;
+  delete obj.resetOtpHash;
   return obj;
 };
 

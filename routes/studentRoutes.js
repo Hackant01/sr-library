@@ -4,11 +4,27 @@ const rateLimit = require('express-rate-limit');
 const studentController = require('../controllers/studentController');
 const { studentAuth } = require('../middleware/adminAuth');
 
-// Rate limiter for login
+// Rate limiter for login & OTP password reset
 const loginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 10,
   message: 'Too many login attempts. Please try again later.',
+});
+
+const otpRequestLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 8,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, message: 'Too many OTP requests from this IP. Please try again in 15 minutes.' },
+});
+
+const otpVerifyLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 15,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, message: 'Too many password reset attempts. Please try again later.' },
 });
 
 // Public student routes
@@ -19,10 +35,12 @@ router.post('/simulate-payment', studentController.simulateGatewayPayment);
 router.post('/verify-payment', studentController.verifyOnlinePayment);
 router.get('/registration-success', studentController.getRegistrationSuccess);
 
-// Student login & password
+// Student login & self-service password reset
 router.get('/login', studentController.getLogin);
 router.post('/login', loginLimiter, studentController.postLogin);
 router.get('/forgot-password', studentController.getForgotPassword);
+router.post('/forgot-password/request-otp', otpRequestLimiter, studentController.requestForgotPasswordOtp);
+router.post('/forgot-password/reset', otpVerifyLimiter, studentController.verifyOtpAndResetPassword);
 
 // Seats API
 router.get('/api/seats', studentController.getSeatsApi);

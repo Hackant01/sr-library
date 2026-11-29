@@ -184,7 +184,6 @@
         data-section="<%= s.section || 'Hall' %>"
         data-current="<%= isCurrent ? 'true' : 'false' %>"
         title="Seat <%= s.seatNumber %> (<%= statusLabel %>)"
-        onclick="selectSeat(this)"
         aria-label="Seat <%= s.seatNumber %>, <%= statusLabel %>"
       >
         <span class="seat-number-text"><%= s.seatNumber %></span>
@@ -350,7 +349,6 @@
         <button 
           type="button" 
           id="confirmBookingBtn" 
-          onclick="confirmBooking()" 
           class="btn btn-primary btn-lg btn-block"
           style="width:100%;justify-content:center;font-weight:700;"
           <%= !activeBooking ? 'disabled' : '' %>
@@ -378,7 +376,6 @@
     <button 
       type="button" 
       id="mobileConfirmBtn" 
-      onclick="confirmBooking()" 
       class="btn btn-primary btn-sm"
       style="padding:10px 18px;font-weight:700;display:flex;align-items:center;gap:6px;"
       <%= !activeBooking ? 'disabled' : '' %>
@@ -519,6 +516,16 @@
     });
     document.getElementById('slotSelect')?.addEventListener('change', (e) => {
       document.getElementById('desktopSlotText').textContent = e.target.value.split(' ')[0] + ' ' + (e.target.value.split(' ')[1] || '');
+    });
+
+    document.addEventListener('DOMContentLoaded', function () {
+      document.querySelectorAll('.seat-unit[data-seat]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          selectSeat(btn);
+        });
+      });
+      document.getElementById('confirmBookingBtn')?.addEventListener('click', confirmBooking);
+      document.getElementById('mobileConfirmBtn')?.addEventListener('click', confirmBooking);
     });
   </script>
 </body>

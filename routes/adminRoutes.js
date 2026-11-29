@@ -35,6 +35,8 @@ router.post('/students/:id/reject', adminAuth, adminController.rejectStudent);
 router.post('/students/:id/activate', adminAuth, adminController.activateStudent);
 router.post('/students/:id/deactivate', adminAuth, adminController.deactivateStudent);
 router.post('/students/:id/delete', adminAuth, adminController.deleteStudent);
+router.post('/students/:id/restore', adminAuth, adminController.restoreStudent);
+router.post('/students/:id/reset-password', adminAuth, adminController.resetStudentPassword);
 router.post('/students/:id/edit', adminAuth, adminController.updateStudent);
 router.post('/students/:id/resend-email', adminAuth, adminController.resendEmail);
 // Email backend actions (used by Settings Email Card & Student Email History tab)

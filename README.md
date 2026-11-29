@@ -168,6 +168,11 @@ Render's free tier blocks outbound SMTP ports (`25`, `465`, `587`), so SR Librar
    - `EMAIL_REPLY_TO=srselfstudyzone@gmail.com`
 6. Open **Admin → Email Notifications** and verify the status badge shows **Brevo: Connected**, then click **Send Test Email**.
 
+### Optional: SMS OTP Provider (Forgot Password)
+By default `SMS_PROVIDER=none` sends forgot-password OTPs to the student's registered email via Brevo. To also send OTPs via SMS, set:
+- `SMS_PROVIDER=fast2sms` and `FAST2SMS_API_KEY=<your-key>`
+- OR `SMS_PROVIDER=msg91`, `MSG91_AUTH_KEY=<your-key>`, and `MSG91_TEMPLATE_ID=<your-template-id>`
+
 ### Optional: Gmail App Password Setup (Only if `EMAIL_PROVIDER=smtp`)
 If running on a host that allows outbound SMTP ports and you set `EMAIL_PROVIDER=smtp`:
 1. Enable **2-Step Verification** on your Google Account.

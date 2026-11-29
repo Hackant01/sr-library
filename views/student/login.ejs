@@ -24,6 +24,12 @@
 
     <!-- Form Content -->
     <div style="padding:28px 24px;">
+      <% if (typeof success !== 'undefined' && success) { %>
+        <div class="alert alert-success" style="margin-bottom:20px;display:flex;align-items:flex-start;gap:10px;font-size:13.5px;padding:12px 14px;border-radius:10px;background:#dcfce7;color:#166534;border:1px solid #bbf7d0;">
+          <i class="fa-solid fa-circle-check" style="margin-top:2px;"></i>
+          <div><%= success %></div>
+        </div>
+      <% } %>
       <% if (error) { %>
         <div class="alert alert-danger" style="margin-bottom:20px;display:flex;align-items:flex-start;gap:10px;font-size:13.5px;padding:12px 14px;border-radius:10px;">
           <span style="font-size:16px;">⚠️</span>
@@ -71,7 +77,6 @@
             <button
               type="button"
               id="togglePwdBtn"
-              onclick="togglePwd()"
               aria-label="Toggle password visibility"
               style="position:absolute;right:12px;top:50%;transform:translateY(-50%);background:none;border:none;cursor:pointer;color:var(--text-muted);font-size:16px;padding:6px;"
             >
@@ -104,22 +109,27 @@
   </div>
 
   <script>
-    function togglePwd() {
+    document.addEventListener('DOMContentLoaded', function () {
+      const toggleBtn = document.getElementById('togglePwdBtn');
       const pwdInput = document.getElementById('password');
       const icon = document.getElementById('pwdEyeIcon');
-      if (pwdInput.type === 'password') {
-        pwdInput.type = 'text';
-        icon.className = 'fa-regular fa-eye-slash';
-      } else {
-        pwdInput.type = 'password';
-        icon.className = 'fa-regular fa-eye';
+      if (toggleBtn && pwdInput) {
+        toggleBtn.addEventListener('click', function () {
+          if (pwdInput.type === 'password') {
+            pwdInput.type = 'text';
+            if (icon) icon.className = 'fa-regular fa-eye-slash';
+          } else {
+            pwdInput.type = 'password';
+            if (icon) icon.className = 'fa-regular fa-eye';
+          }
+        });
       }
-    }
 
-    document.getElementById('studentLoginForm').addEventListener('submit', function (e) {
-      const btn = document.getElementById('loginBtn');
-      btn.disabled = true;
-      btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Logging in...';
+      document.getElementById('studentLoginForm').addEventListener('submit', function () {
+        const btn = document.getElementById('loginBtn');
+        btn.disabled = true;
+        btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Logging in...';
+      });
     });
   </script>
 </body>
