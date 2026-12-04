@@ -36,14 +36,14 @@ const studentSchema = new mongoose.Schema(
     },
     email: {
       type: String,
-      required: [true, 'Email is required'],
       unique: true,
+      sparse: true,
       lowercase: true,
       trim: true,
     },
     password: {
       type: String,
-      required: [true, 'Password is required'],
+      default: null,
     },
     address: {
       type: String,
@@ -61,6 +61,11 @@ const studentSchema = new mongoose.Schema(
       default: 'Aadhaar Card',
     },
     idProofNumber: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    idProofLast4: {
       type: String,
       trim: true,
       default: '',
@@ -148,8 +153,24 @@ const studentSchema = new mongoose.Schema(
     },
     paymentStatus: {
       type: String,
-      enum: ['pending', 'paid', 'failed'],
+      enum: ['pending', 'paid', 'due', 'needs_review', 'failed'],
       default: 'pending',
+    },
+    balanceDue: {
+      type: Number,
+      default: 0,
+    },
+    isImported: {
+      type: Boolean,
+      default: false,
+    },
+    importBatchId: {
+      type: String,
+      default: '',
+    },
+    expiryReminderApproved: {
+      type: Boolean,
+      default: false,
     },
     approvalStatus: {
       type: String,
@@ -239,9 +260,10 @@ const studentSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-// Hash password before saving
+// Hash password before saving (skip if password is null/unset e.g. CSV import)
 studentSchema.pre('save', async function (next) {
-  if (!this.isModified('password')) return next();
+  if (this.email === '') this.email = undefined;
+  if (!this.isModified('password') || !this.password) return next();
   const salt = await bcrypt.genSalt(12);
   this.password = await bcrypt.hash(this.password, salt);
   next();
@@ -249,6 +271,7 @@ studentSchema.pre('save', async function (next) {
 
 // Compare password
 studentSchema.methods.comparePassword = async function (candidatePassword) {
+  if (!this.password || !candidatePassword) return false;
   return bcrypt.compare(candidatePassword, this.password);
 };
 

@@ -16,7 +16,10 @@
     <div class="admin-topbar">
       <button class="admin-sidebar-toggle"><i class="fa-solid fa-bars"></i></button>
       <div class="admin-topbar-title">Plans &amp; Packages</div>
-      <div style="font-size:13px;color:var(--text-muted);"><%= plans.length %> Plans</div>
+      <div style="display:flex;align-items:center;gap:12px;margin-left:auto;">
+        <span style="font-size:13px;color:var(--text-muted);"><%= plans.length %> Plans</span>
+        <%- include('./partials/topbar-user') %>
+      </div>
     </div>
     <div class="admin-content">
       <div class="card">

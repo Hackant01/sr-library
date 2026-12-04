@@ -22,16 +22,16 @@ const bookingSchema = new mongoose.Schema(
     },
     studentEmail: {
       type: String,
-      required: true,
+      default: '',
     },
     seat: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Seat',
-      required: true,
+      default: null,
     },
     seatNumber: {
       type: String,
-      required: true,
+      default: '',
     },
     bookingDate: {
       type: Date,

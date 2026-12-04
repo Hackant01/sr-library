@@ -36,6 +36,8 @@ const escapeHtml = (val) =>
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
 
+const sanitizeEmailUiError = () => 'Email could not be delivered. Try Retry.';
+
 /**
  * Core helper that creates or updates an EmailLog and dispatches via active email provider (Brevo default, SMTP optional).
  * Never throws on provider failure so caller's main action (registration, Mark Cash Paid, etc.) never crashes.
@@ -629,38 +631,30 @@ const verifyEmailConnection = async () => verifyProviderConnection();
 
 const sendTestEmail = async (recipientEmail, options = {}) => {
   const cfg = getEmailConfig();
-  const targetEmail = (recipientEmail || cfg.replyTo || cfg.smtp.user || cfg.fromEmail || 'srselfstudyzone@gmail.com').trim();
-  const subject = `Email Provider Test (${cfg.provider.toUpperCase()}) — ${cfg.libraryName}`;
+  const targetEmail = (recipientEmail || '').trim();
+  if (!targetEmail) {
+    return { success: false, error: 'Recipient email is missing.', message: 'Please enter a valid recipient email address.' };
+  }
+  const subject = `Email Notification Test — ${cfg.libraryName}`;
   const timestamp = new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
-
-  const providerDesc =
-    cfg.provider === 'brevo'
-      ? 'Brevo HTTPS API (https://api.brevo.com/v3/smtp/email)'
-      : `SMTP (${cfg.smtp.host}:${cfg.smtp.port})`;
 
   const text = `Hello,
 
-This is a real test email confirming that email delivery is correctly configured for ${cfg.libraryName} using ${providerDesc}.
+This is a test email from ${cfg.libraryName} confirming that email notifications are working.
 
 Timestamp: ${timestamp} IST
-Sender: ${getSenderAddress()}
-Reply-To: ${cfg.replyTo || 'Not set'}
 Recipient: ${targetEmail}
 `;
 
   const html = `
     <div style="font-family:sans-serif;max-width:550px;margin:20px auto;border:1px solid #e2e8f0;border-radius:12px;padding:24px;background:#ffffff;">
       <h2 style="color:#1e3a8a;margin-top:0;">Email Test Successful</h2>
-      <p>This is a real test email confirming that <strong>${escapeHtml(providerDesc)}</strong> is working properly with <strong>${escapeHtml(cfg.libraryName)}</strong>.</p>
+      <p>This test email confirms that email notifications are working properly for <strong>${escapeHtml(cfg.libraryName)}</strong>.</p>
       <div style="background:#eff6ff;border-left:4px solid #3b82f6;padding:12px;margin:16px 0;font-size:14px;color:#1e293b;">
-        <strong>Configuration Details:</strong><br/>
-        &bull; Provider: <code>${escapeHtml(cfg.provider.toUpperCase())}</code><br/>
-        &bull; Sender: <code>${escapeHtml(getSenderAddress())}</code><br/>
-        &bull; Reply-To: <code>${escapeHtml(cfg.replyTo || 'N/A')}</code><br/>
         &bull; Sent to: <code>${escapeHtml(targetEmail)}</code><br/>
         &bull; Timestamp: <code>${escapeHtml(timestamp)} IST</code>
       </div>
-      <p style="color:#64748b;font-size:13px;">Everything is ready for automatic registration, payment receipt, and plan expiry reminder emails.</p>
+      <p style="color:#64748b;font-size:13px;">Automatic registration, payment receipt, and plan expiry reminder notifications are ready.</p>
     </div>
   `;
 
@@ -673,7 +667,7 @@ Recipient: ${targetEmail}
     subject,
     text,
     html,
-    meta: { isTest: true, provider: cfg.provider, sender: cfg.fromEmail },
+    meta: { isTest: true },
   });
 };
 
@@ -784,6 +778,7 @@ module.exports = {
   sendStudentIdEmail,
   sendRejectionEmail,
   sendTestEmail,
+  sanitizeEmailUiError,
   createTransporter,
   getSenderAddress,
 };

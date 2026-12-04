@@ -8,12 +8,29 @@ const adminSchema = new mongoose.Schema(
       required: [true, 'Admin name is required'],
       trim: true,
     },
+    username: {
+      type: String,
+      unique: true,
+      sparse: true,
+      lowercase: true,
+      trim: true,
+      match: [/^[a-z0-9_]{4,20}$/, 'Username must be 4-20 lowercase letters, numbers, or underscores'],
+    },
     email: {
       type: String,
       required: [true, 'Email is required'],
       unique: true,
       lowercase: true,
       trim: true,
+    },
+    phone: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    profilePhoto: {
+      type: String,
+      default: '',
     },
     password: {
       type: String,
@@ -28,6 +45,14 @@ const adminSchema = new mongoose.Schema(
     isActive: {
       type: Boolean,
       default: true,
+    },
+    tokenVersion: {
+      type: Number,
+      default: 0,
+    },
+    passwordChangedAt: {
+      type: Date,
+      default: null,
     },
     lastLogin: {
       type: Date,

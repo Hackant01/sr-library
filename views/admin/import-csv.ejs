@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Import Students (CSV) | <%= libraryName %> Admin</title>
+  <link rel="stylesheet" href="/css/style.css" />
+  <link rel="stylesheet" href="/css/responsive.css" />
+  <link rel="stylesheet" href="/css/admin.css" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+  <style>
+    .import-drop-grid { display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:18px; }
+    .import-file-box { border:2px dashed #cbd5e1;border-radius:12px;padding:18px;background:#f8fafc; }
+    .import-stats-grid { display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px; }
+    .imp-stat { background:#fff;border:1px solid var(--border);border-radius:10px;padding:12px 14px; }
+    .imp-stat-val { font-size:20px;font-weight:800;color:var(--primary); }
+    .imp-stat-lbl { font-size:12px;color:var(--text-muted);margin-top:2px; }
+    .imp-tabs { display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px; }
+    .imp-panel { display:none; }
+    .imp-panel.active { display:block; }
+  </style>
+</head>
+<body>
+<div class="admin-wrapper">
+  <%- include('./partials/sidebar', { currentPage: 'students' }) %>
+
+  <div class="admin-main">
+    <div class="admin-topbar">
+      <button class="admin-sidebar-toggle" aria-label="Toggle Sidebar"><i class="fa-solid fa-bars"></i></button>
+      <div class="admin-topbar-title">
+        <a href="/admin/students" style="color:var(--text-muted);font-weight:400;">Students</a> &nbsp;/&nbsp; Import CSV
+      </div>
+      <%- include('./partials/topbar-user') %>
+    </div>
+
+    <div class="admin-content">
+
+      <!-- Step 1: Upload Form -->
+      <div class="card mb-24" id="uploadCard">
+        <div class="card-header" style="justify-content:space-between;flex-wrap:wrap;gap:10px;">
+          <div class="card-title"><i class="fa-solid fa-file-csv" style="color:var(--primary);"></i> Step 1: Upload CSV Files (Dry Run Preview First)</div>
+          <span class="badge badge-info">Super Admin Only</span>
+        </div>
+        <div class="card-body">
+          <p style="font-size:13px;color:var(--text-muted);margin-bottom:16px;">
+            Upload both sheets to run a <strong>read-only Dry Run</strong>. Nothing is written to the database until you review the report and click Confirm Import. All dates are parsed strictly as <strong>DD/MM/YYYY</strong>.
+          </p>
+
+          <form id="csvDryRunForm" enctype="multipart/form-data">
+            <div class="import-drop-grid">
+              <div class="import-file-box">
+                <label for="file1Input" style="font-weight:700;font-size:14px;display:block;margin-bottom:6px;">
+                  <i class="fa-solid fa-1" style="color:var(--primary);"></i> Registration Form Responses CSV *
+                </label>
+                <div style="font-size:11.5px;color:var(--text-muted);margin-bottom:10px;">
+                  Columns: Timestamp, Full Name, Parent/Guardian Name, Date of Birth, Gender, Address, Contact Number, Emergency Contact Number, Email Address, ID Proof, Education Level, Preparing For, Membership Slots, Subscription Plan, Joining date
+                </div>
+                <input type="file" id="file1Input" name="file1" accept=".csv,text/csv" class="form-control" required />
+              </div>
+
+              <div class="import-file-box">
+                <label for="file2Input" style="font-weight:700;font-size:14px;display:block;margin-bottom:6px;">
+                  <i class="fa-solid fa-2" style="color:var(--primary);"></i> Active Students List CSV *
+                </label>
+                <div style="font-size:11.5px;color:var(--text-muted);margin-bottom:10px;">
+                  Columns: Name, Number, Joining Date, month, Date Start, Date End, Fee Status, Fees
+                </div>
+                <input type="file" id="file2Input" name="file2" accept=".csv,text/csv" class="form-control" required />
+              </div>
+            </div>
+
+            <div style="margin-top:18px;display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap;">
+              <a href="/admin/students" class="btn btn-ghost btn-sm">Back to Students</a>
+              <button type="submit" id="runDryRunBtn" class="btn btn-primary">
+                <i class="fa-solid fa-magnifying-glass-chart"></i> Run Dry Run Preview (No DB Writes)
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <!-- Step 2: Dry Run Preview Report -->
+      <div class="card mb-24" id="dryRunSection" style="display:none;">
+        <div class="card-header" style="justify-content:space-between;flex-wrap:wrap;gap:10px;background:#f8faff;">
+          <div class="card-title"><i class="fa-solid fa-clipboard-check" style="color:var(--primary);"></i> Step 2: Dry Run Report Preview</div>
+          <a href="#" id="downloadDryRunCsvBtn" class="btn btn-ghost btn-sm" style="border:1px solid var(--border);">
+            <i class="fa-solid fa-download"></i> Download Dry Run Report (CSV)
+          </a>
+        </div>
+
+        <div class="card-body">
+          <div class="import-stats-grid mb-24" id="dryRunStatsGrid"></div>
+
+          <div class="imp-tabs" id="dryRunTabs">
+            <button type="button" class="btn btn-sm btn-primary js-imp-tab" data-panel="create">To Create (<span id="cntCreate">0</span>)</button>
+            <button type="button" class="btn btn-sm btn-ghost js-imp-tab" data-panel="review">Needs Review (<span id="cntReview">0</span>)</button>
+            <button type="button" class="btn btn-sm btn-ghost js-imp-tab" data-panel="unmatched">Unmatched File 2 (<span id="cntUnmatched">0</span>)</button>
+            <button type="button" class="btn btn-sm btn-ghost js-imp-tab" data-panel="duplicates">Duplicates Skipped (<span id="cntDupes">0</span>)</button>
+            <button type="button" class="btn btn-sm btn-ghost js-imp-tab" data-panel="missing">Missing Optional / Dates (<span id="cntMissing">0</span>)</button>
+            <button type="button" class="btn btn-sm btn-ghost js-imp-tab" data-panel="plans">New Plans (<span id="cntPlans">0</span>)</button>
+          </div>
+
+          <div class="imp-panel active" id="panel-create">
+            <div class="table-wrapper" style="max-height:360px;overflow:auto;">
+              <table class="table">
+                <thead><tr><th>Projected ID</th><th>Timestamp</th><th>Name</th><th>Mobile</th><th>Email</th><th>Status</th><th>Payment</th><th>Balance Due</th><th>Slot / Plan</th></tr></thead>
+                <tbody id="tbodyCreate"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="imp-panel" id="panel-review">
+            <div class="table-wrapper" style="max-height:340px;overflow:auto;">
+              <table class="table">
+                <thead><tr><th>Row #</th><th>Name</th><th>Mobile</th><th>Issue / Flag Reason</th></tr></thead>
+                <tbody id="tbodyReview"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="imp-panel" id="panel-unmatched">
+            <div class="table-wrapper" style="max-height:340px;overflow:auto;">
+              <table class="table">
+                <thead><tr><th>File 2 Row</th><th>Name</th><th>Mobile</th><th>Fee Status / Fees</th><th>Fuzzy Name Suggestion (Manual Review Only)</th></tr></thead>
+                <tbody id="tbodyUnmatched"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="imp-panel" id="panel-duplicates">
+            <div class="table-wrapper" style="max-height:340px;overflow:auto;">
+              <table class="table">
+                <thead><tr><th>Source</th><th>Row #</th><th>Name</th><th>Mobile</th><th>Reason</th></tr></thead>
+                <tbody id="tbodyDupes"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="imp-panel" id="panel-missing">
+            <div id="missingSummaryList" style="font-size:13px;line-height:1.7;"></div>
+          </div>
+
+          <div class="imp-panel" id="panel-plans">
+            <div class="table-wrapper" style="max-height:300px;overflow:auto;">
+              <table class="table">
+                <thead><tr><th>Plan Name</th><th>Slot</th><th>Duration</th><th>Price</th><th>Initial Status</th></tr></thead>
+                <tbody id="tbodyPlans"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Confirmation Footer -->
+          <div style="margin-top:22px;padding:16px;border-radius:12px;background:#f8fafc;border:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:14px;">
+            <div>
+              <label style="display:flex;align-items:center;gap:8px;font-size:13.5px;font-weight:600;cursor:pointer;">
+                <input type="checkbox" id="sendWelcomeEmailsCheck" />
+                <span>Send welcome emails to students with a valid email</span>
+              </label>
+              <div style="font-size:12px;color:var(--text-muted);margin-top:3px;">
+                OFF by default. Imported students have no password set and will use Forgot Password (or Admin Reset Password if missing email).
+              </div>
+            </div>
+            <button type="button" id="confirmImportBtn" class="btn btn-success" style="font-weight:700;">
+              <i class="fa-solid fa-check-double"></i> Confirm &amp; Import Students
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Step 3: Completed Summary -->
+      <div class="card mb-24" id="importResultCard" style="display:none;border:2px solid #86efac;">
+        <div class="card-header" style="background:#f0fdf4;justify-content:space-between;flex-wrap:wrap;gap:10px;">
+          <div class="card-title" style="color:#15803d;"><i class="fa-solid fa-circle-check"></i> Import Completed Successfully</div>
+          <button type="button" id="downloadIdListBtn" class="btn btn-primary btn-sm">
+            <i class="fa-solid fa-file-arrow-down"></i> Download ID List (CSV)
+          </button>
+        </div>
+        <div class="card-body">
+          <div id="importResultSummary" style="font-size:14px;line-height:1.7;margin-bottom:16px;"></div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;">
+            <a href="/admin/students" class="btn btn-primary btn-sm">View Students List</a>
+            <a href="/admin/dashboard" class="btn btn-ghost btn-sm" style="border:1px solid var(--border);">Verify Dashboard Totals</a>
+            <a href="/admin/plans" class="btn btn-ghost btn-sm" style="border:1px solid var(--border);">Review New Plans &amp; Prices</a>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<div class="toast-container" id="toastContainer"></div>
+<script src="/js/admin.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+  let activePreviewToken = '';
+  let lastIdListCsv = '';
+  let lastBatchId = 'import';
+
+  function esc(v) { return escapeHtml(String(v ?? '')); }
+
+  document.querySelectorAll('.js-imp-tab').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.js-imp-tab').forEach((b) => {
+        b.classList.toggle('btn-primary', b === btn);
+        b.classList.toggle('btn-ghost', b !== btn);
+      });
+      document.querySelectorAll('.imp-panel').forEach((p) => {
+        p.classList.toggle('active', p.id === `panel-${btn.dataset.panel}`);
+      });
+    });
+  });
+
+  function renderDryRun(token, r) {
+    activePreviewToken = token;
+    document.getElementById('downloadDryRunCsvBtn').href = `/admin/students/import/dry-run/${encodeURIComponent(token)}/csv`;
+
+    const stats = [
+      ['File 1 / File 2 Rows', `${r.totalFile1Rows} / ${r.totalFile2Rows}`],
+      ['Students to Create', r.studentsToCreateCount],
+      ['Matched Between Files', r.matchedCount],
+      ['Unmatched File 2', r.unmatchedFile2.length],
+      ['Duplicates Skipped', r.duplicatesSkipped.length],
+      ['Invalid Mobiles / Emails', `${r.invalidMobiles.length} / ${r.invalidEmails.length}`],
+      ['Invalid / Odd Dates', r.invalidOrOddDates.length],
+      ['Missing Email (Admin Reset)', r.expectedCounts.withoutEmail],
+      ['Needs Review Rows', r.needsReviewRows.length],
+      ['New Inactive Plans', r.newPlansToCreate.length],
+      ['Expected Active / Inactive+Exp', `${r.expectedCounts.active} / ${r.expectedCounts.inactive + r.expectedCounts.expired}`],
+      ['Expected Paid / Due / Review', `${r.expectedCounts.paid} / ${r.expectedCounts.due} / ${r.expectedCounts.needsReview}`],
+      ['Expected Revenue', `₹${Number(r.expectedTotalRevenue || 0).toLocaleString('en-IN')}`],
+      ['Expected Pending Dues', `₹${Number(r.expectedPendingDues || 0).toLocaleString('en-IN')}`],
+    ];
+    document.getElementById('dryRunStatsGrid').innerHTML = stats.map(([lbl, val]) => `
+      <div class="imp-stat">
+        <div class="imp-stat-val">${esc(val)}</div>
+        <div class="imp-stat-lbl">${esc(lbl)}</div>
+      </div>
+    `).join('');
+
+    document.getElementById('cntCreate').textContent = r.studentsToCreateCount;
+    document.getElementById('cntReview').textContent = r.needsReviewRows.length;
+    document.getElementById('cntUnmatched').textContent = r.unmatchedFile2.length;
+    document.getElementById('cntDupes').textContent = r.duplicatesSkipped.length;
+    document.getElementById('cntMissing').textContent =
+      r.missingEmailRows.length + r.missingEmergencyRows.length + r.missingIdProofRows.length + r.invalidOrOddDates.length;
+    document.getElementById('cntPlans').textContent = r.newPlansToCreate.length;
+
+    document.getElementById('tbodyCreate').innerHTML = r.previewRows.length
+      ? r.previewRows.map((x) => `
+        <tr>
+          <td><strong style="font-family:monospace;color:var(--primary);">${esc(x.studentId)}</strong></td>
+          <td style="font-size:12px;">${esc(x.timestamp || '-')}</td>
+          <td><strong>${esc(x.fullName)}</strong></td>
+          <td>${esc(x.mobile)}</td>
+          <td style="font-size:12px;">${esc(x.email)}</td>
+          <td><span class="badge ${x.status === 'active' ? 'badge-success' : 'badge-gray'}">${esc(x.status)}</span></td>
+          <td><span class="badge ${x.paymentStatus === 'paid' ? 'badge-success' : (x.paymentStatus === 'due' ? 'badge-warning' : 'badge-danger')}">${esc(x.paymentStatus)}</span></td>
+          <td>${x.balanceDue ? '₹' + esc(x.balanceDue) : '-'}</td>
+          <td style="font-size:12px;">${esc(x.slot)} • ${esc(x.plan)}</td>
+        </tr>`).join('')
+      : '<tr><td colspan="9" style="text-align:center;color:var(--text-muted);padding:20px;">No new students to create.</td></tr>';
+
+    document.getElementById('tbodyReview').innerHTML = r.needsReviewRows.length
+      ? r.needsReviewRows.map((x) => `
+        <tr><td>${esc(x.rowNumber)}</td><td>${esc(x.name)}</td><td>${esc(x.mobile)}</td><td style="color:#b45309;">${esc(x.reason)}</td></tr>`).join('')
+      : '<tr><td colspan="4" style="text-align:center;color:var(--text-muted);padding:20px;">No flagged rows.</td></tr>';
+
+    document.getElementById('tbodyUnmatched').innerHTML = r.unmatchedFile2.length
+      ? r.unmatchedFile2.map((x) => `
+        <tr>
+          <td>${esc(x.rowNumber)}</td>
+          <td><strong>${esc(x.name)}</strong></td>
+          <td>${esc(x.mobile)}</td>
+          <td>${esc(x.feeStatus)} (₹${esc(x.fees)})</td>
+          <td>${x.fuzzySuggestion ? `Possible match: <strong>${esc(x.fuzzySuggestion.name)}</strong> (${esc(x.fuzzySuggestion.mobile)}, ${esc(x.fuzzySuggestion.score)}% match — not auto-merged)` : '<span style="color:var(--text-muted);">No close name match</span>'}</td>
+        </tr>`).join('')
+      : '<tr><td colspan="5" style="text-align:center;color:var(--text-muted);padding:20px;">All File 2 rows matched cleanly.</td></tr>';
+
+    document.getElementById('tbodyDupes').innerHTML = r.duplicatesSkipped.length
+      ? r.duplicatesSkipped.map((x) => `
+        <tr><td>${esc(x.source)}</td><td>${esc(x.rowNumber)}</td><td>${esc(x.name)}</td><td>${esc(x.mobile)}</td><td>${esc(x.reason)}</td></tr>`).join('')
+      : '<tr><td colspan="5" style="text-align:center;color:var(--text-muted);padding:20px;">No duplicates found.</td></tr>';
+
+    document.getElementById('missingSummaryList').innerHTML = `
+      <p><strong>Missing Email (${r.missingEmailRows.length}):</strong> ${r.missingEmailRows.map(x => esc(`${x.name} (${x.mobile})`)).join(', ') || 'None'}</p>
+      <p><strong>Missing Emergency Contact (${r.missingEmergencyRows.length}):</strong> ${r.missingEmergencyRows.map(x => esc(`${x.name} (${x.mobile})`)).join(', ') || 'None'}</p>
+      <p><strong>Missing ID Proof (${r.missingIdProofRows.length}):</strong> ${r.missingIdProofRows.map(x => esc(`${x.name} (${x.mobile})`)).join(', ') || 'None'}</p>
+      <p><strong>Odd / Invalid Dates (${r.invalidOrOddDates.length}):</strong> ${r.invalidOrOddDates.map(x => esc(`Row ${x.rowNumber} ${x.name} [${x.field}: ${x.reason}]`)).join('; ') || 'None'}</p>
+      <p><strong>Invalid Mobiles (${r.invalidMobiles.length}):</strong> ${r.invalidMobiles.map(x => esc(`${x.source} Row ${x.rowNumber} (${x.rawMobile})`)).join(', ') || 'None'}</p>
+    `;
+
+    document.getElementById('tbodyPlans').innerHTML = r.newPlansToCreate.length
+      ? r.newPlansToCreate.map((p) => `
+        <tr><td><strong>${esc(p.name)}</strong></td><td>${esc(p.slotLabel)}</td><td>${esc(p.durationLabel)}</td><td>₹0</td><td><span class="badge badge-gray">Inactive (Set Price Later)</span></td></tr>`).join('')
+      : '<tr><td colspan="5" style="text-align:center;color:var(--text-muted);padding:20px;">All plans already exist.</td></tr>';
+
+    document.getElementById('dryRunSection').style.display = 'block';
+    document.getElementById('confirmImportBtn').disabled = r.studentsToCreateCount === 0;
+  }
+
+  document.getElementById('csvDryRunForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const f1 = document.getElementById('file1Input').files[0];
+    const f2 = document.getElementById('file2Input').files[0];
+    if (!f1 || !f2) return showToast('❌ Please select both CSV files.', 'danger');
+
+    const btn = document.getElementById('runDryRunBtn');
+    btn.disabled = true;
+    const orig = btn.innerHTML;
+    btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Analyzing CSVs...';
+    try {
+      const fd = new FormData();
+      fd.append('file1', f1);
+      fd.append('file2', f2);
+      const res = await fetch('/admin/students/import/dry-run', {
+        method: 'POST',
+        headers: { Accept: 'application/json' },
+        body: fd,
+      });
+      const data = await res.json();
+      if (!data.success) {
+        showToast('❌ ' + (data.message || 'Dry run failed'), 'danger');
+      } else {
+        renderDryRun(data.previewToken, data.report);
+        showToast('✅ Dry Run complete — review report below.', 'success');
+      }
+    } catch (err) {
+      showToast('❌ Error: ' + err.message, 'danger');
+    } finally {
+      btn.disabled = false;
+      btn.innerHTML = orig;
+    }
+  });
+
+  document.getElementById('confirmImportBtn')?.addEventListener('click', async () => {
+    if (!activePreviewToken) return showToast('❌ Run Dry Run first.', 'danger');
+    const sendWelcomeEmails = document.getElementById('sendWelcomeEmailsCheck').checked;
+    const btn = document.getElementById('confirmImportBtn');
+    btn.disabled = true;
+    const orig = btn.innerHTML;
+    btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Importing...';
+    try {
+      const res = await fetch('/admin/students/import/confirm', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ previewToken: activePreviewToken, sendWelcomeEmails }),
+      });
+      const data = await res.json();
+      if (!data.success) {
+        showToast('❌ ' + (data.message || 'Import failed'), 'danger');
+        btn.disabled = false;
+        btn.innerHTML = orig;
+        return;
+      }
+      const sum = data.summary;
+      lastIdListCsv = sum.idListCsv || '';
+      lastBatchId = sum.batchId || 'import';
+      document.getElementById('importResultSummary').innerHTML = `
+        <strong>Batch ID:</strong> <code>${esc(sum.batchId)}</code><br/>
+        <strong>Students Imported:</strong> ${esc(sum.createdCount)} &bull;
+        <strong>New Inactive Plans Created:</strong> ${esc(sum.createdPlansCount)} &bull;
+        <strong>Expected Revenue Added:</strong> ₹${esc(Number(sum.expectedTotalRevenue || 0).toLocaleString('en-IN'))} &bull;
+        <strong>Pending Dues Added:</strong> ₹${esc(Number(sum.expectedPendingDues || 0).toLocaleString('en-IN'))}<br/>
+        <strong>Welcome Emails Sent:</strong> ${esc(sum.welcomeEmailsSent)} / ${esc(sum.welcomeEmailsAttempted)}
+      `;
+      document.getElementById('dryRunSection').style.display = 'none';
+      document.getElementById('importResultCard').style.display = 'block';
+      showToast('✅ ' + data.message, 'success');
+    } catch (err) {
+      showToast('❌ Error: ' + err.message, 'danger');
+      btn.disabled = false;
+      btn.innerHTML = orig;
+    }
+  });
+
+  document.getElementById('downloadIdListBtn')?.addEventListener('click', () => {
+    if (!lastIdListCsv) return;
+    const blob = new Blob([lastIdListCsv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `imported-student-ids-${lastBatchId}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  });
+});
+</script>
+</body>
+</html>

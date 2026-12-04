@@ -27,6 +27,10 @@ const adminAuth = async (req, res, next) => {
     req.path.endsWith('/emails/verify') ||
     req.path.endsWith('/emails/send-expiry-reminders') ||
     req.path.includes('/settings/email-toggles') ||
+    req.path.includes('/settings/profile') ||
+    req.path.includes('/settings/password') ||
+    req.path.includes('/settings/admins') ||
+    req.path.includes('/students/import') ||
     Boolean(req.headers.accept && req.headers.accept.includes('application/json')) ||
     Boolean(req.headers['content-type'] && req.headers['content-type'].includes('application/json'));
 
@@ -51,7 +55,17 @@ const adminAuth = async (req, res, next) => {
       return res.redirect('/admin/login');
     }
 
+    if (typeof decoded.tv === 'number' && decoded.tv !== (admin.tokenVersion || 0)) {
+      res.clearCookie('adminToken');
+      if (isApiRequest) {
+        return res.status(401).json({ success: false, message: 'Session invalidated after password change. Please log in again.' });
+      }
+      return res.redirect('/admin/login');
+    }
+
     req.admin = admin;
+    res.locals.admin = admin;
+    res.locals.isSuperAdmin = admin.role === 'superadmin';
     if (req.method === 'GET' && !isApiRequest) {
       try {
         res.locals.pendingCount = await Student.countDocuments({

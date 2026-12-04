@@ -18,7 +18,10 @@
     <div class="admin-topbar">
       <button class="admin-sidebar-toggle" id="sidebarToggle" aria-label="Toggle Sidebar"><i class="fa-solid fa-bars"></i></button>
       <div class="admin-topbar-title">Payments</div>
-      <div style="font-size:13px;color:var(--text-muted);"><%= total %> total payment records</div>
+      <div style="display:flex;align-items:center;gap:12px;margin-left:auto;">
+        <span style="font-size:13px;color:var(--text-muted);"><%= total %> total payment records</span>
+        <%- include('./partials/topbar-user') %>
+      </div>
     </div>
 
     <div class="admin-content">
@@ -83,6 +86,8 @@
           <select name="status" id="paymentStatusFilter" class="form-control filter-select">
             <option value="">All Payment Statuses</option>
             <option value="paid" <%= status === 'paid' ? 'selected' : '' %>>Paid</option>
+            <option value="due" <%= status === 'due' ? 'selected' : '' %>>Due</option>
+            <option value="needs_review" <%= status === 'needs_review' ? 'selected' : '' %>>Needs Review</option>
             <option value="pending" <%= status === 'pending' ? 'selected' : '' %>>Pending</option>
             <option value="failed" <%= status === 'failed' ? 'selected' : '' %>>Failed</option>
           </select>
@@ -143,6 +148,10 @@
                   <td>
                     <% if (p.status === 'paid') { %>
                       <span class="badge badge-success">✓ Paid</span>
+                    <% } else if (p.status === 'due') { %>
+                      <span class="badge badge-danger">Due</span>
+                    <% } else if (p.status === 'needs_review') { %>
+                      <span class="badge badge-warning">Needs Review</span>
                     <% } else if (p.status === 'pending') { %>
                       <span class="badge badge-warning">⏳ Pending</span>
                     <% } else { %>

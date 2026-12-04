@@ -74,12 +74,18 @@
   </nav>
 
   <div class="sidebar-footer">
-    <div class="sidebar-user">
-      <div class="sidebar-user-avatar"><%= admin && admin.name ? admin.name.charAt(0).toUpperCase() : 'A' %></div>
+    <a href="/admin/settings#admin-account" class="sidebar-user" style="text-decoration:none;" title="Account Settings">
+      <div class="sidebar-user-avatar">
+        <% if (admin && admin.profilePhoto) { %>
+          <img src="<%= admin.profilePhoto %>" alt="<%= admin.name %>" />
+        <% } else { %>
+          <%= admin && admin.name ? admin.name.charAt(0).toUpperCase() : 'A' %>
+        <% } %>
+      </div>
       <div class="sidebar-user-info">
         <div class="sidebar-user-name"><%= admin && admin.name ? admin.name : 'Administrator' %></div>
         <div class="sidebar-user-role"><%= admin && admin.role === 'superadmin' ? 'Super Admin' : 'Staff' %></div>
       </div>
-    </div>
+    </a>
   </div>
 </aside>

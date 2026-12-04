@@ -29,7 +29,7 @@ const activityLogSchema = new mongoose.Schema(
     },
     entityType: {
       type: String,
-      enum: ['admin', 'student', 'seat', 'booking', 'payment', 'plan', 'email', 'settings', 'system'],
+      enum: ['admin', 'student', 'seat', 'booking', 'payment', 'plan', 'email', 'settings', 'import', 'system'],
       default: 'system',
     },
     entityId: {

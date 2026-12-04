@@ -400,6 +400,14 @@ const postLogin = async (req, res) => {
       });
     }
 
+    if (!student.password) {
+      return res.render('student/login', {
+        title: 'Student Login',
+        error: 'Password not set yet. Please click "Forgot Password?" below to set your password via OTP, or contact the library admin.',
+        libraryName: process.env.LIBRARY_NAME || 'SR Library',
+      });
+    }
+
     const isMatch = await student.comparePassword(password);
     if (!isMatch) {
       return res.render('student/login', {

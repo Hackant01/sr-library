@@ -18,8 +18,9 @@
     <div class="admin-topbar">
       <button class="admin-sidebar-toggle" id="sidebarToggle" aria-label="Toggle Sidebar"><i class="fa-solid fa-bars"></i></button>
       <div class="admin-topbar-title">Bookings</div>
-      <div style="font-size:13px;color:var(--text-muted);">
-        <span><%= total %></span> Total Bookings
+      <div style="display:flex;align-items:center;gap:12px;margin-left:auto;">
+        <span style="font-size:13px;color:var(--text-muted);"><span><%= total %></span> Total Bookings</span>
+        <%- include('./partials/topbar-user') %>
       </div>
     </div>
 
@@ -128,9 +129,13 @@
                     </td>
 
                     <td data-label="Seat">
-                      <span class="badge" style="background:#e0e7ff;color:#4338ca;font-size:13px;font-weight:700;padding:4px 10px;">
-                        <%= b.seatNumber %>
-                      </span>
+                      <% if (b.seatNumber) { %>
+                        <span class="badge" style="background:#e0e7ff;color:#4338ca;font-size:13px;font-weight:700;padding:4px 10px;">
+                          Seat <%= b.seatNumber %>
+                        </span>
+                      <% } else { %>
+                        <span class="badge badge-gray" style="font-size:12px;">Unassigned</span>
+                      <% } %>
                     </td>
 
                     <td data-label="Date">

@@ -19,8 +19,9 @@
     <div class="admin-topbar">
       <button class="admin-sidebar-toggle" id="sidebarToggle" aria-label="Toggle Sidebar"><i class="fa-solid fa-bars"></i></button>
       <div class="admin-topbar-title">Seats</div>
-      <div style="font-size:13px;color:var(--text-muted);">
-        <span><%= stats.totalSeats %></span> Desks Configured
+      <div style="display:flex;align-items:center;gap:12px;margin-left:auto;">
+        <span style="font-size:13px;color:var(--text-muted);"><span><%= stats.totalSeats %></span> Desks Configured</span>
+        <%- include('./partials/topbar-user') %>
       </div>
     </div>
 

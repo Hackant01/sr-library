@@ -114,7 +114,15 @@
     <div class="admin-topbar">
       <button class="admin-sidebar-toggle" id="sidebarToggle" aria-label="Toggle Sidebar"><i class="fa-solid fa-bars"></i></button>
       <div class="admin-topbar-title">Students</div>
-      <div style="font-size:13px;color:var(--text-muted);"><span id="totalStudentsCount"><%= total %></span> records</div>
+      <div style="display:flex;align-items:center;gap:10px;margin-left:auto;">
+        <span style="font-size:13px;color:var(--text-muted);"><span id="totalStudentsCount"><%= total %></span> records</span>
+        <% if (isSuperAdmin) { %>
+          <a href="/admin/students/import" class="btn btn-primary btn-sm" id="importCsvNavBtn">
+            <i class="fa-solid fa-file-csv"></i> Import CSV
+          </a>
+        <% } %>
+        <%- include('./partials/topbar-user') %>
+      </div>
     </div>
 
     <div class="admin-content">
@@ -143,6 +151,8 @@
           <select name="payment" class="form-control js-auto-submit" aria-label="Payment Status">
             <option value="">Payment: All</option>
             <option value="paid" <%= payment === 'paid' ? 'selected' : '' %>>Paid</option>
+            <option value="due" <%= payment === 'due' ? 'selected' : '' %>>Due</option>
+            <option value="needs_review" <%= payment === 'needs_review' ? 'selected' : '' %>>Needs Review</option>
             <option value="pending" <%= payment === 'pending' ? 'selected' : '' %>>Pending</option>
             <option value="failed" <%= payment === 'failed' ? 'selected' : '' %>>Failed</option>
           </select>
@@ -226,7 +236,7 @@
                   </td>
 
                   <td>
-                    <span class="email-truncate" title="<%= s.email %>"><%= s.email %></span>
+                    <span class="email-truncate" title="<%= s.email || 'No email' %>"><%= s.email || '—' %></span>
                   </td>
 
                   <td style="white-space:nowrap;font-size:13px;"><%= s.mobile %></td>
@@ -248,6 +258,10 @@
                     </span>
                     <% if (s.paymentStatus === 'paid') { %>
                       <span class="badge badge-success" style="font-size:11px;">Paid</span>
+                    <% } else if (s.paymentStatus === 'due') { %>
+                      <span class="badge badge-danger" style="font-size:11px;">Due<%= s.balanceDue ? ' ₹' + s.balanceDue : '' %></span>
+                    <% } else if (s.paymentStatus === 'needs_review') { %>
+                      <span class="badge badge-warning" style="font-size:11px;">Needs review</span>
                     <% } else if (s.paymentStatus === 'failed') { %>
                       <span class="badge badge-danger" style="font-size:11px;">Failed</span>
                     <% } else { %>
@@ -370,8 +384,8 @@
         </div>
 
         <div>
-          <label style="display:block;font-size:12.5px;font-weight:600;margin-bottom:5px;">Email Address *</label>
-          <input type="email" id="tableEdit_email" name="email" class="form-control" required />
+          <label style="display:block;font-size:12.5px;font-weight:600;margin-bottom:5px;">Email Address</label>
+          <input type="email" id="tableEdit_email" name="email" class="form-control" placeholder="Optional" />
           <div class="field-error-msg" id="err_tableEdit_email"></div>
         </div>
 
@@ -603,8 +617,8 @@ document.addEventListener('DOMContentLoaded', () => {
       showFieldError('err_tableEdit_mobile', 'Mobile number must be exactly 10 digits.');
       valid = false;
     }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test((payload.email || '').trim())) {
-      showFieldError('err_tableEdit_email', 'Enter a valid email address.');
+    if (payload.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(payload.email.trim())) {
+      showFieldError('err_tableEdit_email', 'Enter a valid email address (or leave blank).');
       valid = false;
     }
     if (payload.emergencyContact && payload.emergencyContact.replace(/\D/g, '').length !== 10) {

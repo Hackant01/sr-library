@@ -24,7 +24,7 @@ const paymentSchema = new mongoose.Schema(
     },
     status: {
       type: String,
-      enum: ['pending', 'paid', 'failed', 'refunded', 'cancelled'],
+      enum: ['pending', 'paid', 'due', 'needs_review', 'failed', 'refunded', 'cancelled'],
       default: 'pending',
     },
     plan: {

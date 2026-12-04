@@ -26,15 +26,15 @@
 
       <form id="adminLoginForm" action="/admin/login" method="POST" novalidate>
         <div class="form-group" style="margin-bottom:18px;">
-          <label class="form-label admin-form-label" for="email">Email Address</label>
+          <label class="form-label admin-form-label" for="email">Email or Username</label>
           <input
-            type="email"
+            type="text"
             id="email"
             name="email"
             class="admin-form-control"
-            placeholder="admin@library.com"
+            placeholder="admin@library.com or username"
             required
-            autocomplete="email"
+            autocomplete="username"
             style="margin-top:6px;"
           />
         </div>

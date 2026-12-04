@@ -20,9 +20,12 @@ const {
   isEmailConfigured,
   verifyEmailConnection,
   sendTestEmail,
+  sanitizeEmailUiError,
 } = require('../services/emailService');
 const crypto = require('crypto');
-const { runPlanExpiryReminders } = require('../services/reminderService');
+const { runPlanExpiryReminders, previewPlanExpiryReminders } = require('../services/reminderService');
+const { processAdminProfilePhoto } = require('../utils/imageProcessor');
+const { encryptIdProof, decryptIdProof, maskIdProof, extractIdLast4 } = require('../utils/idCrypto');
 
 // ─── Admin Login ────────────────────────────────────────────────────────────
 const getLogin = (req, res) => {
@@ -37,19 +40,22 @@ const getLogin = (req, res) => {
 
 const postLogin = async (req, res) => {
   try {
-    const { email, password } = req.body;
+    const rawIdentifier = (req.body.email || req.body.identifier || req.body.username || '').trim().toLowerCase();
+    const { password } = req.body;
 
-    if (!email || !password) {
+    if (!rawIdentifier || !password) {
       return res.render('admin/login', {
-        error: 'Email and password are required',
+        error: 'Email or username and password are required',
         title: 'Admin Login',
       });
     }
 
-    const admin = await Admin.findOne({ email: email.toLowerCase().trim() });
-    if (!admin) {
+    const admin = await Admin.findOne({
+      $or: [{ email: rawIdentifier }, { username: rawIdentifier }],
+    });
+    if (!admin || admin.isActive === false) {
       return res.render('admin/login', {
-        error: 'Invalid email or password',
+        error: 'Invalid login credentials or account inactive',
         title: 'Admin Login',
       });
     }
@@ -57,7 +63,7 @@ const postLogin = async (req, res) => {
     const isMatch = await admin.comparePassword(password);
     if (!isMatch) {
       return res.render('admin/login', {
-        error: 'Invalid email or password',
+        error: 'Invalid login credentials',
         title: 'Admin Login',
       });
     }
@@ -75,10 +81,12 @@ const postLogin = async (req, res) => {
       details: `${admin.name} logged into the admin panel`,
     });
 
-    // Create JWT
-    const token = jwt.sign({ id: admin._id, role: admin.role }, process.env.JWT_SECRET, {
-      expiresIn: '8h',
-    });
+    // Create JWT with tokenVersion for deterministic cross-session revocation
+    const token = jwt.sign(
+      { id: admin._id, role: admin.role, tv: admin.tokenVersion || 0 },
+      process.env.JWT_SECRET,
+      { expiresIn: '8h' }
+    );
 
     res.cookie('adminToken', token, {
       httpOnly: true,
@@ -103,7 +111,6 @@ const postLogout = (req, res) => {
 const getDashboard = async (req, res) => {
   try {
     const existingStudentIds = await Student.find({ isDeleted: { $ne: true } }).distinct('_id');
-    const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
 
     const [
       totalStudents,
@@ -113,10 +120,10 @@ const getDashboard = async (req, res) => {
       pendingCashStudents,
       recentStudents,
       paymentAggregation,
+      pendingDuesAgg,
       seats,
       activeBookings,
       recentBookings,
-      rawFailedEmails,
     ] = await Promise.all([
       Student.countDocuments({ isDeleted: { $ne: true } }),
       Student.countDocuments({ isDeleted: { $ne: true }, accountStatus: 'active' }),
@@ -140,25 +147,25 @@ const getDashboard = async (req, res) => {
           },
         },
       ]),
+      Payment.aggregate([
+        { $match: { status: { $in: ['pending', 'due'] }, student: { $in: existingStudentIds } } },
+        {
+          $group: {
+            _id: null,
+            totalAmount: { $sum: '$amount' },
+            count: { $sum: 1 },
+          },
+        },
+      ]),
       Seat.find().select('seatNumber status currentBooking currentStudent').lean(),
       Booking.countDocuments({ status: 'active', student: { $in: existingStudentIds } }),
       Booking.find({ student: { $in: existingStudentIds } })
         .sort({ createdAt: -1 })
         .limit(8)
         .populate('seat student'),
-      EmailLog.find({ status: 'failed', createdAt: { $gte: sevenDaysAgo } })
-        .sort({ createdAt: -1 })
-        .limit(20)
-        .populate('student', '_id fullName studentId isDeleted')
-        .lean(),
     ]);
 
     const existingIdSet = new Set(existingStudentIds.map(String));
-    const failedEmails7d = rawFailedEmails.filter((e) => {
-      if (e.student && e.student.isDeleted) return false;
-      if (e.student && e.student._id) return existingIdSet.has(String(e.student._id));
-      return !e.recipientEmail?.endsWith('@example.com');
-    });
 
     const totalSeats = seats.length;
     const lockedSeats = seats.filter((s) => s.status === 'locked' || s.status === 'maintenance').length;
@@ -184,6 +191,8 @@ const getDashboard = async (req, res) => {
 
     const totalRevenue = onlineRevenue + cashRevenue;
     const totalPaidRegistrations = onlinePayments + cashPayments;
+    const pendingDuesAmount = pendingDuesAgg[0]?.totalAmount || 0;
+    const pendingDuesCount = pendingDuesAgg[0]?.count || 0;
 
     res.render('admin/dashboard', {
       title: 'Dashboard',
@@ -192,6 +201,8 @@ const getDashboard = async (req, res) => {
         totalStudents,
         activeStudents,
         pendingCashPayments,
+        pendingDuesAmount,
+        pendingDuesCount,
         onlinePayments,
         cashPayments,
         onlineRevenue,
@@ -208,7 +219,6 @@ const getDashboard = async (req, res) => {
       pendingCashStudents,
       recentStudents,
       recentBookings,
-      failedEmails7d,
       libraryName: process.env.LIBRARY_NAME || 'SR Library',
     });
   } catch (err) {
@@ -334,12 +344,17 @@ const getStudentDetail = async (req, res) => {
 
     const payment = payments[0] || null;
     const activeBooking = bookings.find((b) => b.status === 'active') || null;
+    const isSuperAdmin = req.admin?.role === 'superadmin';
+    const maskedIdProof = maskIdProof(student.idProofNumber, student.idProofLast4);
+    const fullIdProof = isSuperAdmin ? decryptIdProof(student.idProofNumber) : '';
 
     res.render('admin/student-details', {
       title: `${student.fullName}`,
       admin: req.admin,
-      isSuperAdmin: req.admin?.role === 'superadmin',
+      isSuperAdmin,
       student,
+      maskedIdProof,
+      fullIdProof,
       payment,
       payments,
       bookings,
@@ -800,10 +815,12 @@ const printStudentForm = async (req, res) => {
     }
 
     const payment = await Payment.findOne({ student: student._id }).populate('cashVerifiedBy', 'name email');
+    const maskedIdProof = maskIdProof(student.idProofNumber, student.idProofLast4);
 
     res.render('admin/print-form', {
       title: `Membership Form - ${student.fullName} (${student.studentId || 'LIB'})`,
       student,
+      maskedIdProof,
       payment,
       libraryName: process.env.LIBRARY_NAME || 'SR SELF STUDY ZONE & LIBRARY',
     });
@@ -919,7 +936,7 @@ const resendEmail = async (req, res) => {
       return res.status(503).json({
         success: false,
         notConfigured: true,
-        message: emailResult.message || 'Email provider is not configured (BREVO_API_KEY or SMTP credentials missing).',
+        message: 'Email service is temporarily unavailable. Please try again later.',
       });
     }
 
@@ -928,7 +945,7 @@ const resendEmail = async (req, res) => {
       await student.save({ validateModifiedOnly: true });
       return res.status(500).json({
         success: false,
-        message: emailResult.message || 'Email sending failed',
+        message: sanitizeEmailUiError(emailResult.error || emailResult.message),
       });
     }
 
@@ -938,23 +955,30 @@ const resendEmail = async (req, res) => {
     res.json({ success: true, message: `Welcome email sent successfully to ${student.email}` });
   } catch (err) {
     console.error('Resend email error:', err);
-    res.status(500).json({ success: false, message: 'Failed to resend email: ' + err.message });
+    res.status(500).json({ success: false, message: 'Email could not be delivered. Try Retry.' });
   }
 };
 
 // ─── Get Student JSON (for Edit Modals) ──────────────────────────────────────
 const getStudentJson = async (req, res) => {
   try {
-    const student = await Student.findById(req.params.id).select('-password -resetOtpHash');
-    if (!student) {
+    const studentDoc = await Student.findById(req.params.id).select('-password -resetOtpHash').lean();
+    if (!studentDoc) {
       return res.status(404).json({ success: false, message: 'Student not found' });
     }
+    const isSuperAdmin = req.admin?.role === 'superadmin';
+    const maskedId = maskIdProof(studentDoc.idProofNumber, studentDoc.idProofLast4);
+    studentDoc.idProofNumber = isSuperAdmin
+      ? decryptIdProof(studentDoc.idProofNumber)
+      : maskedId;
+    studentDoc.maskedIdProof = maskedId;
+
     const [activeBooking, plans, seats] = await Promise.all([
-      Booking.findOne({ student: student._id, status: 'active' }).populate('seat').lean(),
+      Booking.findOne({ student: studentDoc._id, status: 'active' }).populate('seat').lean(),
       Plan.find({ isArchived: { $ne: true }, isActive: true }).sort({ durationDays: 1, price: 1 }).lean(),
       Seat.find().sort({ seatNumber: 1 }).select('seatNumber section status currentStudent').lean(),
     ]);
-    res.json({ success: true, student, activeBooking, plans, seats });
+    res.json({ success: true, student: studentDoc, activeBooking, plans, seats });
   } catch (err) {
     console.error('getStudentJson error:', err);
     res.status(500).json({ success: false, message: err.message || 'Error fetching student details' });
@@ -971,6 +995,7 @@ const updateStudent = async (req, res) => {
 
     const body = req.body || {};
     const updateFields = {};
+    const unsetFields = {};
     const changedLabels = [];
 
     if (body.fullName !== undefined) {
@@ -1002,20 +1027,27 @@ const updateStudent = async (req, res) => {
 
     if (body.email !== undefined) {
       const cleanedEmail = String(body.email).toLowerCase().trim();
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanedEmail)) {
-        return res.status(400).json({ success: false, message: 'Please provide a valid email address.' });
-      }
-      if (cleanedEmail !== student.email) {
-        const dupEmail = await Student.findOne({ email: cleanedEmail, _id: { $ne: student._id } });
-        if (dupEmail) {
-          return res.status(400).json({
-            success: false,
-            message: `Email "${cleanedEmail}" is already in use by ${dupEmail.studentId || dupEmail.fullName}.`,
-          });
+      if (!cleanedEmail) {
+        if (student.email) {
+          unsetFields.email = '';
+          changedLabels.push('email cleared');
         }
-        changedLabels.push('email');
+      } else {
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanedEmail)) {
+          return res.status(400).json({ success: false, message: 'Please provide a valid email address (or leave blank).' });
+        }
+        if (cleanedEmail !== (student.email || '')) {
+          const dupEmail = await Student.findOne({ email: cleanedEmail, _id: { $ne: student._id } });
+          if (dupEmail) {
+            return res.status(400).json({
+              success: false,
+              message: `Email "${cleanedEmail}" is already in use by ${dupEmail.studentId || dupEmail.fullName}.`,
+            });
+          }
+          changedLabels.push('email');
+        }
+        updateFields.email = cleanedEmail;
       }
-      updateFields.email = cleanedEmail;
     }
 
     if (body.emergencyContact !== undefined) {
@@ -1043,7 +1075,18 @@ const updateStudent = async (req, res) => {
     }
     if (body.address !== undefined) updateFields.address = String(body.address).trim();
     if (body.idProofType !== undefined) updateFields.idProofType = String(body.idProofType).trim();
-    if (body.idProofNumber !== undefined) updateFields.idProofNumber = String(body.idProofNumber).trim();
+    if (body.idProofNumber !== undefined) {
+      const rawIdVal = String(body.idProofNumber).trim();
+      if (!rawIdVal) {
+        updateFields.idProofNumber = '';
+        updateFields.idProofLast4 = '';
+      } else if (!/^X{4,}/i.test(rawIdVal)) {
+        // Never overwrite stored encrypted ID proof with a masked placeholder
+        updateFields.idProofNumber = encryptIdProof(rawIdVal);
+        updateFields.idProofLast4 = extractIdLast4(rawIdVal);
+        changedLabels.push('ID proof');
+      }
+    }
     if (body.educationLevel !== undefined) updateFields.educationLevel = String(body.educationLevel).trim();
     if (body.preparingFor !== undefined) updateFields.preparingFor = String(body.preparingFor).trim();
     if (body.membershipSlot !== undefined) updateFields.membershipSlot = String(body.membershipSlot).trim();
@@ -1090,10 +1133,13 @@ const updateStudent = async (req, res) => {
       if (updateFields.subscriptionPlan !== student.subscriptionPlan) changedLabels.push('plan');
     }
 
-    // Apply partial update with $set so missing legacy fields never cause validation errors
+    // Apply partial update with $set/$unset so missing legacy fields never cause validation errors
+    const updateOp = {};
+    if (Object.keys(updateFields).length > 0) updateOp.$set = updateFields;
+    if (Object.keys(unsetFields).length > 0) updateOp.$unset = unsetFields;
     const updatedStudent = await Student.findByIdAndUpdate(
       student._id,
-      { $set: updateFields },
+      updateOp,
       { new: true, runValidators: true, context: 'query' }
     ).select('-password -resetOtpHash');
 
@@ -1219,66 +1265,104 @@ const updateStudent = async (req, res) => {
 // ─── Email Backend Diagnostics & Retry ────────────────────────────────────────
 const escapeRegex = (str) => String(str || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-// ─── Verify SMTP Connection (Live transporter.verify()) ─────────────────────
+// ─── Check Email Service Status (Sanitized, no provider details exposed) ─────
 const verifySmtp = async (req, res) => {
   try {
     const status = await verifyEmailConnection();
     res.json({
-      success: status.verified,
-      status,
-      message: status.message,
+      success: Boolean(status.verified),
+      message: status.verified ? 'Email notifications ready.' : 'Email service is temporarily unavailable.',
     });
   } catch (err) {
+    console.error('Verify email service error:', err);
     res.status(500).json({
       success: false,
-      message: 'Failed to verify SMTP connection: ' + err.message,
+      message: 'Email service check failed.',
     });
   }
 };
 
-// ─── Send Test Email (Admin) ─────────────────────────────────────────────────
+// ─── Send Test Email (Admin — Sanitized UI Message) ──────────────────────────
 const sendTestEmailAdmin = async (req, res) => {
   try {
     const rawRecipient = (req.body?.recipientEmail || '').trim();
-    if (rawRecipient && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawRecipient)) {
+    if (!rawRecipient || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawRecipient)) {
       return res.status(400).json({ success: false, message: 'Please enter a valid recipient email address.' });
     }
 
-    const result = await sendTestEmail(rawRecipient || undefined);
+    const result = await sendTestEmail(rawRecipient);
     const statusCode = result.success ? 200 : (result.notConfigured ? 503 : 500);
-    res.status(statusCode).json(result);
+    if (result.success) {
+      return res.status(200).json({
+        success: true,
+        message: `Test email sent to ${rawRecipient}.`,
+        emailLogId: result.emailLogId,
+      });
+    }
+    res.status(statusCode).json({
+      success: false,
+      message: result.notConfigured
+        ? 'Email service is temporarily unavailable. Please try again later.'
+        : sanitizeEmailUiError(result.error || result.message),
+    });
   } catch (err) {
     console.error('Send test email error:', err);
-    res.status(500).json({ success: false, message: 'Server error sending test email: ' + err.message });
+    res.status(500).json({ success: false, message: 'Email could not be delivered. Please try again.' });
+  }
+};
+
+// ─── Preview Plan Expiry Reminders Count ─────────────────────────────────────
+const previewExpiryRemindersAdmin = async (req, res) => {
+  try {
+    const preview = await previewPlanExpiryReminders();
+    res.json({ success: true, ...preview });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Could not preview expiry reminders.' });
   }
 };
 
 // ─── Trigger Plan Expiry Reminders Manually ──────────────────────────────────
 const triggerExpiryReminders = async (req, res) => {
   try {
-    const summary = await runPlanExpiryReminders();
+    const confirmImported = Boolean(req.body?.confirmImported);
+    const summary = await runPlanExpiryReminders({ confirmImported });
+    let msg = `Checked ${summary.checked} active booking(s): ${summary.due} due within 3 days, ${summary.sent} sent, ${summary.skipped} already notified`;
+    if (summary.skippedImported > 0) {
+      msg += `, ${summary.skippedImported} imported skipped (confirmation required)`;
+    }
+    if (summary.failed > 0) {
+      msg += `, ${summary.failed} failed`;
+    }
     res.json({
       success: true,
       summary,
-      message: `Checked ${summary.checked} active booking(s): ${summary.due} due within 3 days, ${summary.sent} sent, ${summary.skipped} already notified, ${summary.failed} failed.`,
+      message: msg + '.',
     });
   } catch (err) {
     console.error('Trigger expiry reminders error:', err);
-    res.status(500).json({ success: false, message: 'Failed to run expiry reminders: ' + err.message });
+    res.status(500).json({ success: false, message: 'Failed to run expiry reminders.' });
   }
 };
 
-// ─── Retry Email Sending ──────────────────────────────────────────────────────
+// ─── Retry Email Sending (Sanitized UI Errors) ───────────────────────────────
 const retryEmail = async (req, res) => {
   try {
     const logId = req.params.id;
     const result = await retryEmailLog(logId);
-    const updatedLog = await EmailLog.findById(logId).lean();
     const statusCode = result.success ? 200 : (result.notConfigured ? 503 : 200);
-    res.status(statusCode).json({ ...result, log: updatedLog });
+    if (result.success) {
+      return res.status(200).json({
+        success: true,
+        message: 'Email sent successfully.',
+      });
+    }
+    res.status(statusCode).json({
+      success: false,
+      message: sanitizeEmailUiError(result.error || result.message),
+    });
   } catch (err) {
     console.error('Retry email error:', err);
-    res.status(500).json({ success: false, message: 'Server error retrying email: ' + err.message });
+    res.status(500).json({ success: false, message: 'Email could not be delivered. Try Retry.' });
   }
 };
 
@@ -1755,23 +1839,300 @@ const getActivityLogPage = async (req, res) => {
 
 const getSettingsPage = async (req, res) => {
   try {
-    const [settings, emailStatus, admins] = await Promise.all([
+    const isSuperAdmin = req.admin?.role === 'superadmin';
+    const [settings, admins] = await Promise.all([
       LibrarySettings.getSettings(),
-      verifyEmailConnection(),
-      Admin.find().select('-password').sort({ createdAt: 1 }).lean(),
+      isSuperAdmin
+        ? Admin.find().select('-password').sort({ createdAt: 1 }).lean()
+        : Promise.resolve([]),
     ]);
 
     res.render('admin/settings', {
       title: 'Settings',
       admin: req.admin,
       settings,
-      emailStatus,
       admins,
       libraryName: settings.libraryName || process.env.LIBRARY_NAME || 'SR Library',
     });
   } catch (err) {
     console.error('Get settings error:', err);
     res.status(500).render('error', { title: 'Error', message: 'Failed to load settings' });
+  }
+};
+
+const updateAdminProfile = async (req, res) => {
+  try {
+    const admin = await Admin.findById(req.admin._id);
+    if (!admin) {
+      return res.status(404).json({ success: false, message: 'Admin account not found.' });
+    }
+
+    const body = req.body || {};
+    const name = String(body.name || '').trim();
+    const username = String(body.username || '').trim().toLowerCase();
+    const email = String(body.email || '').trim().toLowerCase();
+    const phone = String(body.phone || '').trim();
+    const currentPassword = String(body.currentPassword || '');
+    const removePhoto = body.removePhoto === 'true' || body.removePhoto === true;
+
+    const fieldErrors = {};
+    if (name.length < 2) fieldErrors.name = 'Full name must be at least 2 characters.';
+    if (!/^[a-z0-9_]{4,20}$/.test(username)) {
+      fieldErrors.username = 'Username must be 4–20 lowercase letters, numbers, or underscore.';
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      fieldErrors.email = 'Please enter a valid email address.';
+    }
+    if (phone && !/^\+?\d{10,13}$/.test(phone.replace(/[\s-]/g, ''))) {
+      fieldErrors.phone = 'Enter a valid 10-digit phone number.';
+    }
+
+    if (Object.keys(fieldErrors).length > 0) {
+      return res.status(400).json({ success: false, message: 'Please fix highlighted errors.', fieldErrors });
+    }
+
+    const emailChanged = email !== (admin.email || '').toLowerCase();
+    const usernameChanged = username !== (admin.username || '').toLowerCase();
+
+    if (emailChanged || usernameChanged) {
+      if (!currentPassword) {
+        return res.status(400).json({
+          success: false,
+          message: 'Current password is required to change email or username.',
+          fieldErrors: { profileCurrentPassword: 'Current password is required to change email or username.' },
+        });
+      }
+      const pwdOk = await admin.comparePassword(currentPassword);
+      if (!pwdOk) {
+        return res.status(401).json({
+          success: false,
+          message: 'Current password is incorrect.',
+          fieldErrors: { profileCurrentPassword: 'Current password is incorrect.' },
+        });
+      }
+    }
+
+    const dupUsername = await Admin.findOne({ username, _id: { $ne: admin._id } });
+    if (dupUsername) {
+      return res.status(400).json({
+        success: false,
+        message: 'Username is already taken.',
+        fieldErrors: { username: 'This username is already taken.' },
+      });
+    }
+
+    const dupEmail = await Admin.findOne({ email, _id: { $ne: admin._id } });
+    if (dupEmail) {
+      return res.status(400).json({
+        success: false,
+        message: 'Email address is already in use.',
+        fieldErrors: { email: 'This email is already registered to another admin.' },
+      });
+    }
+
+    const changes = [];
+    if (name !== admin.name) { admin.name = name; changes.push('name'); }
+    if (usernameChanged) { admin.username = username; changes.push('username'); }
+    if (emailChanged) { admin.email = email; changes.push('email'); }
+    if (phone !== (admin.phone || '')) { admin.phone = phone; changes.push('phone'); }
+
+    if (req.file && req.file.buffer) {
+      try {
+        admin.profilePhoto = await processAdminProfilePhoto(req.file.buffer);
+        changes.push('profile photo updated');
+      } catch (photoErr) {
+        return res.status(400).json({
+          success: false,
+          message: photoErr.message,
+          fieldErrors: { profilePhoto: photoErr.message },
+        });
+      }
+    } else if (removePhoto && admin.profilePhoto) {
+      admin.profilePhoto = '';
+      changes.push('profile photo removed');
+    }
+
+    await admin.save();
+
+    await logActivity({
+      admin,
+      req,
+      action: 'admin_profile_updated',
+      entityType: 'admin',
+      entityId: admin._id,
+      entityLabel: `${admin.name} (@${admin.username || admin.email})`,
+      details: `Updated own profile (${changes.length ? changes.join(', ') : 'no fields changed'})`,
+    });
+
+    res.json({
+      success: true,
+      message: 'Profile updated successfully.',
+      admin: admin.toJSON(),
+    });
+  } catch (err) {
+    console.error('Update admin profile error:', err);
+    res.status(500).json({ success: false, message: err.message || 'Failed to update profile.' });
+  }
+};
+
+const changeAdminPassword = async (req, res) => {
+  try {
+    const currentPassword = String(req.body?.currentPassword || '');
+    const newPassword = String(req.body?.newPassword || '');
+    const confirmPassword = String(req.body?.confirmPassword || '');
+
+    const fieldErrors = {};
+    if (!currentPassword) fieldErrors.pwdCurrent = 'Current password is required.';
+    if (newPassword.length < 8) fieldErrors.pwdNew = 'New password must be at least 8 characters.';
+    if (newPassword !== confirmPassword) fieldErrors.pwdConfirm = 'Passwords do not match.';
+
+    if (Object.keys(fieldErrors).length > 0) {
+      return res.status(400).json({ success: false, message: 'Please fix password errors.', fieldErrors });
+    }
+
+    const admin = await Admin.findById(req.admin._id);
+    if (!admin) {
+      return res.status(404).json({ success: false, message: 'Admin account not found.' });
+    }
+
+    const isMatch = await admin.comparePassword(currentPassword);
+    if (!isMatch) {
+      return res.status(401).json({
+        success: false,
+        message: 'Current password is incorrect.',
+        fieldErrors: { pwdCurrent: 'Current password is incorrect.' },
+      });
+    }
+
+    // Hash via pre-save bcrypt hook and bump tokenVersion so all other sessions are logged out
+    admin.password = newPassword;
+    admin.passwordChangedAt = new Date();
+    admin.tokenVersion = (admin.tokenVersion || 0) + 1;
+    await admin.save();
+
+    // Refresh cookie for current session so current admin stays logged in while others are evicted
+    const newToken = jwt.sign(
+      { id: admin._id, role: admin.role, tv: admin.tokenVersion },
+      process.env.JWT_SECRET,
+      { expiresIn: '8h' }
+    );
+    res.cookie('adminToken', newToken, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'lax',
+      maxAge: 8 * 60 * 60 * 1000,
+    });
+
+    await logActivity({
+      admin,
+      req,
+      action: 'admin_password_changed',
+      entityType: 'admin',
+      entityId: admin._id,
+      entityLabel: `${admin.name} (${admin.email})`,
+      details: `${admin.name} changed account password (other active sessions signed out)`,
+    });
+
+    res.json({
+      success: true,
+      message: 'Password updated! All other active sessions have been signed out.',
+    });
+  } catch (err) {
+    console.error('Change admin password error:', err);
+    res.status(500).json({ success: false, message: 'Failed to update password.' });
+  }
+};
+
+const createAdminUser = async (req, res) => {
+  try {
+    const name = String(req.body?.name || '').trim();
+    const username = String(req.body?.username || '').trim().toLowerCase();
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    const phone = String(req.body?.phone || '').trim();
+    const role = ['superadmin', 'staff'].includes(req.body?.role) ? req.body.role : 'staff';
+    const password = String(req.body?.password || '');
+
+    if (name.length < 2) return res.status(400).json({ success: false, message: 'Name must be at least 2 characters.' });
+    if (!/^[a-z0-9_]{4,20}$/.test(username)) {
+      return res.status(400).json({ success: false, message: 'Username must be 4–20 lowercase letters, numbers, or underscore.' });
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return res.status(400).json({ success: false, message: 'Valid email is required.' });
+    }
+    if (password.length < 8) {
+      return res.status(400).json({ success: false, message: 'Password must be at least 8 characters.' });
+    }
+
+    const dup = await Admin.findOne({ $or: [{ email }, { username }] });
+    if (dup) {
+      return res.status(400).json({
+        success: false,
+        message: dup.email === email ? 'Email is already registered.' : 'Username is already taken.',
+      });
+    }
+
+    const created = await Admin.create({
+      name,
+      username,
+      email,
+      phone,
+      role,
+      password,
+      isActive: true,
+    });
+
+    await logActivity({
+      req,
+      action: 'admin_user_created',
+      entityType: 'admin',
+      entityId: created._id,
+      entityLabel: `${created.name} (@${created.username})`,
+      details: `Created new ${role} account for ${created.email}`,
+    });
+
+    res.status(201).json({
+      success: true,
+      message: `Admin account "${created.name}" created successfully.`,
+      admin: created.toJSON(),
+    });
+  } catch (err) {
+    console.error('Create admin user error:', err);
+    res.status(500).json({ success: false, message: err.message || 'Failed to create admin user.' });
+  }
+};
+
+const toggleAdminActive = async (req, res) => {
+  try {
+    if (String(req.params.id) === String(req.admin._id)) {
+      return res.status(400).json({ success: false, message: 'You cannot deactivate your own account.' });
+    }
+    const target = await Admin.findById(req.params.id);
+    if (!target) {
+      return res.status(404).json({ success: false, message: 'Admin user not found.' });
+    }
+    target.isActive = !(target.isActive !== false);
+    if (!target.isActive) {
+      target.tokenVersion = (target.tokenVersion || 0) + 1;
+    }
+    await target.save();
+
+    await logActivity({
+      req,
+      action: target.isActive ? 'admin_user_activated' : 'admin_user_deactivated',
+      entityType: 'admin',
+      entityId: target._id,
+      entityLabel: `${target.name} (${target.email})`,
+      details: `${target.isActive ? 'Activated' : 'Deactivated'} admin account`,
+    });
+
+    res.json({
+      success: true,
+      isActive: target.isActive,
+      message: `Admin "${target.name}" has been ${target.isActive ? 'activated' : 'deactivated'}.`,
+    });
+  } catch (err) {
+    console.error('Toggle admin active error:', err);
+    res.status(500).json({ success: false, message: 'Failed to update admin status.' });
   }
 };
 
@@ -1824,6 +2185,7 @@ module.exports = {
   getStudentJson,
   verifySmtp,
   sendTestEmailAdmin,
+  previewExpiryRemindersAdmin,
   triggerExpiryReminders,
   retryEmail,
   getSeats,
@@ -1836,4 +2198,8 @@ module.exports = {
   getActivityLogPage,
   getSettingsPage,
   updateEmailToggles,
+  updateAdminProfile,
+  changeAdminPassword,
+  createAdminUser,
+  toggleAdminActive,
 };
