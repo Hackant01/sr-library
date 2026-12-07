@@ -488,40 +488,110 @@
       font-size: 20px;
     }
 
-    /* Step flow */
-    .step-card {
+    /* Pricing section */
+    .pricing-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 20px;
+      align-items: stretch;
+    }
+
+    .price-card {
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: var(--radius-lg);
-      padding: 24px 18px;
-      text-align: center;
+      padding: 26px 22px;
+      display: flex;
+      flex-direction: column;
       position: relative;
       transition: var(--transition);
       height: 100%;
+    }
+
+    .price-card:hover {
+      transform: translateY(-4px);
+      box-shadow: var(--shadow-lg);
+      border-color: rgba(26, 35, 126, 0.28);
+    }
+
+    .price-card.featured {
+      background: linear-gradient(160deg, #0d1b6e 0%, #1a237e 100%);
+      color: #ffffff;
+      border: 2px solid var(--accent);
+      box-shadow: 0 12px 30px rgba(13, 27, 110, 0.22);
+    }
+
+    .price-popular-badge {
+      position: absolute;
+      top: -12px;
+      right: 18px;
+      background: var(--accent);
+      color: #0d1b6e;
+      font-size: 11px;
+      font-weight: 800;
+      padding: 4px 12px;
+      border-radius: 9999px;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+
+    .price-icon-box {
+      width: 46px;
+      height: 46px;
+      border-radius: 12px;
+      background: #eef2ff;
+      color: var(--primary);
       display: flex;
-      flex-direction: column;
-      align-items: center;
-    }
-
-    .step-card:hover {
-      transform: translateY(-3px);
-      box-shadow: var(--shadow);
-      border-color: rgba(26, 35, 126, 0.2);
-    }
-
-    .step-num-bubble {
-      width: 44px;
-      height: 44px;
-      border-radius: 50%;
-      background: linear-gradient(135deg, var(--primary) 0%, var(--primary-light) 100%);
-      color: #fff;
-      display: inline-flex;
       align-items: center;
       justify-content: center;
+      font-size: 20px;
+      margin-bottom: 14px;
+    }
+
+    .price-card.featured .price-icon-box {
+      background: rgba(255, 214, 0, 0.18);
+      color: var(--accent);
+    }
+
+    .price-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 0;
+      border-bottom: 1px dashed var(--border);
+      font-size: 14px;
+    }
+
+    .price-card.featured .price-row {
+      border-bottom-color: rgba(255, 255, 255, 0.16);
+    }
+
+    .price-row:last-of-type {
+      border-bottom: none;
+      margin-bottom: 16px;
+    }
+
+    .price-amount {
       font-weight: 800;
       font-size: 16px;
-      margin-bottom: 14px;
-      box-shadow: 0 3px 10px rgba(26, 35, 126, 0.25);
+      color: var(--primary);
+    }
+
+    .price-card.featured .price-amount {
+      color: var(--accent);
+    }
+
+    .reg-fee-strip {
+      margin-top: 32px;
+      background: #fffbeb;
+      border: 1.5px solid #fde68a;
+      border-radius: var(--radius-lg);
+      padding: 18px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 16px;
     }
 
     /* Media query adjustments */
@@ -597,8 +667,8 @@
     <a href="#facilities" class="mobile-drawer-link">
       <i class="fa-solid fa-layer-group"></i> Facilities
     </a>
-    <a href="#how-it-works" class="mobile-drawer-link">
-      <i class="fa-solid fa-list-check"></i> How It Works
+    <a href="#pricing" class="mobile-drawer-link">
+      <i class="fa-solid fa-tags"></i> Pricing
     </a>
     <a href="/seat-availability" class="mobile-drawer-link">
       <i class="fa-solid fa-chair"></i> 43-Seat Layout
@@ -632,7 +702,7 @@
         <a href="/" class="nav-item-link" style="color:var(--primary);font-weight:700;">Home</a>
         <a href="#about" class="nav-item-link">About</a>
         <a href="#facilities" class="nav-item-link">Facilities</a>
-        <a href="#how-it-works" class="nav-item-link">How It Works</a>
+        <a href="#pricing" class="nav-item-link">Pricing</a>
         <a href="/seat-availability" class="nav-item-link">43 Seats</a>
         <a href="#contact" class="nav-item-link">Contact</a>
         <a href="/student/login" class="nav-login-btn">
@@ -858,62 +928,92 @@
     </div>
   </section>
 
-  <!-- ─── HOW SEAT BOOKING WORKS ─────────────────────────────────────── -->
-  <section class="section" id="how-it-works"
+  <!-- ─── STUDY PLANS & PRICING ──────────────────────────────────────── -->
+  <section class="section" id="pricing"
     style="background:#ffffff;border-top:1px solid var(--border);border-bottom:1px solid var(--border);">
     <div class="container">
-      <div style="text-align:center;max-width:600px;margin:0 auto 40px;">
-        <span class="badge badge-primary" style="margin-bottom:10px;">Simple Student Journey</span>
-        <h2 style="font-size:clamp(1.6rem,3vw,2.3rem);margin-bottom:10px;">How It Works</h2>
-        <p style="color:var(--text-muted);font-size:15px;">Book your study desk in five straightforward steps.</p>
+      <div style="text-align:center;max-width:640px;margin:0 auto 40px;">
+        <span class="badge badge-primary" style="margin-bottom:10px;">Transparent Membership Plans</span>
+        <h2 style="font-size:clamp(1.6rem,3vw,2.3rem);margin-bottom:10px;">Study Plans &amp; Pricing</h2>
+        <p style="color:var(--text-muted);font-size:15px;">
+          Choose a shift that fits your daily routine. All plans include AC hall, high-speed Wi-Fi, RO water, CCTV security &amp; 100% power backup.
+        </p>
       </div>
 
-      <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(200px, 1fr));gap:18px;">
-        <div class="step-card">
-          <div class="step-num-bubble">1</div>
-          <h3 style="font-size:15px;margin-bottom:8px;font-weight:700;">Register Account</h3>
-          <p style="font-size:13px;color:var(--text-muted);margin:0;line-height:1.5;">
-            Register with your name, phone number, and address online or at the library counter.
-          </p>
+      <div class="pricing-grid">
+        <!-- 4 Hours Slot -->
+        <div class="price-card">
+          <div class="price-icon-box"><i class="fa-solid fa-sun"></i></div>
+          <h3 style="font-size:18px;font-weight:800;margin:0 0 4px;">4 Hours Daily</h3>
+          <p style="font-size:12.5px;color:var(--text-muted);margin:0 0 16px;">Flexible 4-hour daily shift</p>
+          <div class="price-row"><span>1 Month</span><span class="price-amount">₹500</span></div>
+          <div class="price-row"><span>2 Months</span><span class="price-amount">₹900</span></div>
+          <div class="price-row"><span>3 Months</span><span class="price-amount">₹1,300</span></div>
+          <a href="/student/register" class="btn btn-outline btn-block" style="margin-top:auto;justify-content:center;font-weight:700;">
+            <i class="fa-solid fa-pen-to-square"></i> Register Now
+          </a>
         </div>
 
-        <div class="step-card">
-          <div class="step-num-bubble">2</div>
-          <h3 style="font-size:15px;margin-bottom:8px;font-weight:700;">Student Login</h3>
-          <p style="font-size:13px;color:var(--text-muted);margin:0;line-height:1.5;">
-            Log in to the student portal using your registered credentials.
-          </p>
+        <!-- 6 Hours Slot -->
+        <div class="price-card">
+          <div class="price-icon-box"><i class="fa-solid fa-book-open"></i></div>
+          <h3 style="font-size:18px;font-weight:800;margin:0 0 4px;">6 Hours Daily</h3>
+          <p style="font-size:12.5px;color:var(--text-muted);margin:0 0 16px;">Ideal for college + exam prep</p>
+          <div class="price-row"><span>1 Month</span><span class="price-amount">₹700</span></div>
+          <div class="price-row"><span>2 Months</span><span class="price-amount">₹1,300</span></div>
+          <div class="price-row"><span>3 Months</span><span class="price-amount">₹1,900</span></div>
+          <a href="/student/register" class="btn btn-outline btn-block" style="margin-top:auto;justify-content:center;font-weight:700;">
+            <i class="fa-solid fa-pen-to-square"></i> Register Now
+          </a>
         </div>
 
-        <div class="step-card">
-          <div class="step-num-bubble">3</div>
-          <h3 style="font-size:15px;margin-bottom:8px;font-weight:700;">Select Your Seat</h3>
-          <p style="font-size:13px;color:var(--text-muted);margin:0;line-height:1.5;">
-            Choose any available green desk from our interactive 43-seat hall map.
-          </p>
+        <!-- 8 Hours Slot -->
+        <div class="price-card">
+          <div class="price-icon-box"><i class="fa-solid fa-clock"></i></div>
+          <h3 style="font-size:18px;font-weight:800;margin:0 0 4px;">8 Hours Daily</h3>
+          <p style="font-size:12.5px;color:var(--text-muted);margin:0 0 16px;">Dedicated full-focus prep</p>
+          <div class="price-row"><span>1 Month</span><span class="price-amount">₹900</span></div>
+          <div class="price-row"><span>2 Months</span><span class="price-amount">₹1,700</span></div>
+          <div class="price-row"><span>3 Months</span><span class="price-amount">₹2,500</span></div>
+          <a href="/student/register" class="btn btn-outline btn-block" style="margin-top:auto;justify-content:center;font-weight:700;">
+            <i class="fa-solid fa-pen-to-square"></i> Register Now
+          </a>
         </div>
 
-        <div class="step-card">
-          <div class="step-num-bubble">4</div>
-          <h3 style="font-size:15px;margin-bottom:8px;font-weight:700;">Confirm Booking</h3>
-          <p style="font-size:13px;color:var(--text-muted);margin:0;line-height:1.5;">
-            Select your study shift and confirm your seat booking instantly.
-          </p>
-        </div>
-
-        <div class="step-card">
-          <div class="step-num-bubble">5</div>
-          <h3 style="font-size:15px;margin-bottom:8px;font-weight:700;">View &amp; Study</h3>
-          <p style="font-size:13px;color:var(--text-muted);margin:0;line-height:1.5;">
-            View your active booking details on your dashboard and come to study.
-          </p>
+        <!-- Full Day (Featured) -->
+        <div class="price-card featured">
+          <span class="price-popular-badge">Most Popular</span>
+          <div class="price-icon-box"><i class="fa-solid fa-star"></i></div>
+          <h3 style="font-size:18px;font-weight:800;margin:0 0 4px;color:#ffffff;">Full Day Access</h3>
+          <p style="font-size:12.5px;color:rgba(255,255,255,0.78);margin:0 0 16px;">6:00 AM – 11:00 PM Unlimited</p>
+          <div class="price-row"><span>Unreserved (1 Month)</span><span class="price-amount">₹1,000</span></div>
+          <div class="price-row"><span>Reserved Desk (1 Month)</span><span class="price-amount">₹1,100</span></div>
+          <div class="price-row"><span>Reserved Desk (3 Months)</span><span class="price-amount">₹3,000</span></div>
+          <a href="/student/register" class="btn btn-accent btn-block" style="margin-top:auto;justify-content:center;font-weight:800;">
+            <i class="fa-solid fa-chair"></i> Reserve Full Day
+          </a>
         </div>
       </div>
 
-      <div style="text-align:center;margin-top:36px;">
-        <a href="/seat-availability" class="btn btn-primary btn-lg">
-          <i class="fa-solid fa-chair"></i> View Available Seats Now
-        </a>
+      <!-- Registration Fee & Seat Layout Banner -->
+      <div class="reg-fee-strip">
+        <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;">
+          <div style="width:44px;height:44px;border-radius:12px;background:#fef3c7;color:#b45309;display:flex;align-items:center;justify-content:center;font-size:20px;flex-shrink:0;">
+            <i class="fa-solid fa-ticket"></i>
+          </div>
+          <div>
+            <div style="font-size:15px;font-weight:800;color:#78350f;">One-Time Registration Fee: ₹150 Only</div>
+            <div style="font-size:13px;color:#92400e;">Applies once upon joining — get your official SR Library Student ID &amp; online portal access.</div>
+          </div>
+        </div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;">
+          <a href="/seat-availability" class="btn btn-primary btn-sm" style="font-weight:700;">
+            <i class="fa-solid fa-chair"></i> View 43-Seat Layout
+          </a>
+          <a href="/student/register" class="btn btn-ghost btn-sm" style="border:1px solid #d97706;color:#92400e;font-weight:700;">
+            Register Now →
+          </a>
+        </div>
       </div>
     </div>
   </section>
@@ -1025,7 +1125,7 @@
             <li><a href="/" style="color:#cbd5e1;text-decoration:none;">Home</a></li>
             <li><a href="#about" style="color:#cbd5e1;text-decoration:none;">About Library</a></li>
             <li><a href="#facilities" style="color:#cbd5e1;text-decoration:none;">Facilities</a></li>
-            <li><a href="#how-it-works" style="color:#cbd5e1;text-decoration:none;">How It Works</a></li>
+            <li><a href="#pricing" style="color:#cbd5e1;text-decoration:none;">Pricing Plans</a></li>
             <li><a href="/seat-availability" style="color:#cbd5e1;text-decoration:none;">43-Seat Layout</a></li>
           </ul>
         </div>
