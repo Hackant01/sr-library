@@ -64,7 +64,7 @@
 
       <div style="font-family:var(--font-display);font-weight:700;font-size:16px;color:var(--primary-dark);display:flex;align-items:center;gap:8px;">
         <i class="fa-solid fa-chair" style="color:var(--primary);"></i>
-        <span>43-Seat Reservation</span>
+        <span><%= seats.length %>-Seat Reservation</span>
       </div>
 
       <div style="font-size:13px;color:var(--text-muted);">
@@ -80,7 +80,7 @@
     <div style="text-align:center;max-width:640px;margin:0 auto 20px;">
       <h1 style="font-size:clamp(1.5rem,3vw,1.9rem);margin-bottom:6px;font-weight:800;">Choose Your Physical Study Desk</h1>
       <p style="color:var(--text-muted);font-size:14px;">
-        Tap on any green available desk to select it. Desks 13, 14, 15, 17, and 19 are reserved/locked.
+        Tap on any green available desk to select it. Locked desks are currently unavailable.
       </p>
     </div>
 
@@ -170,7 +170,7 @@
         } else if (s.status === 'occupied') {
           statusLabel = 'Booked';
           statusIcon = 'fa-solid fa-user';
-        } else if (s.status === 'locked' || s.status === 'maintenance') {
+        } else if (s.status === 'locked' || s.status === 'maintenance' || s.status === 'disabled') {
           statusClass = 'locked';
           statusLabel = 'Locked';
           statusIcon = 'fa-solid fa-lock';
@@ -200,7 +200,7 @@
           <div class="hall-blueprint-header">
             <div class="hall-blueprint-title">
               <i class="fa-solid fa-compass-drafting" style="color:var(--primary);"></i>
-              <span>Interactive 43-Seat Seating Arrangement</span>
+              <span>Interactive <%= seats.length %>-Seat Seating Arrangement</span>
             </div>
             <span class="hall-scroll-hint"><i class="fa-solid fa-arrows-left-right"></i> Swipe to explore hall</span>
           </div>
@@ -294,6 +294,19 @@
                       <% [27, 28, 29, 30].forEach(num => renderSelectableSeat(num)); %>
                     </div>
                   </div>
+
+                  <% const extraBookSeats = seats.filter(s => { const n = Number(s.seatNumber); return Number.isNaN(n) || n > 43 || n < 1; }); %>
+                  <% if (extraBookSeats.length > 0) { %>
+                    <div class="hall-block-card">
+                      <div class="hall-block-header">
+                        <span>Extra Seats</span>
+                        <span style="font-size:10px;color:#94a3b8;"><%= extraBookSeats.length %> Desk(s)</span>
+                      </div>
+                      <div class="hall-row-grid cols-4">
+                        <% extraBookSeats.forEach(s => renderSelectableSeat(s.seatNumber)); %>
+                      </div>
+                    </div>
+                  <% } %>
 
                 </div>
 

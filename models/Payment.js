@@ -75,6 +75,24 @@ const paymentSchema = new mongoose.Schema(
       ref: 'Admin',
       default: null,
     },
+    isVoided: {
+      type: Boolean,
+      default: false,
+    },
+    voidedAt: {
+      type: Date,
+      default: null,
+    },
+    voidedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Admin',
+      default: null,
+    },
+    voidReason: {
+      type: String,
+      trim: true,
+      default: '',
+    },
     // Online gateway fields
     orderId: {
       type: String,

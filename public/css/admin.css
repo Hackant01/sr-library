@@ -243,6 +243,7 @@
 .admin-main {
   margin-left: var(--sidebar-width);
   flex: 1;
+  min-width: 0;
   min-height: 100vh;
   display: flex;
   flex-direction: column;
@@ -283,6 +284,7 @@
 /* ─── Admin Content ───────────────────────────────────────────────── */
 .admin-content {
   flex: 1;
+  min-width: 0;
   padding: 24px;
   max-width: 100%;
   overflow-x: hidden;
@@ -842,5 +844,311 @@
     width: 100%;
     justify-content: center;
   }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   CONSISTENT 4-COLUMN CLICKABLE STAT CARDS, FILTER CHIPS, PICKER & POLISH
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+.stats-grid-4 {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+@media (max-width: 1120px) {
+  .stats-grid-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .stats-grid-4 {
+    grid-template-columns: 1fr;
+  }
+}
+
+a.stat-card-link {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: auto;
+  padding: 15px 14px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-top: 4px solid var(--stat-color, var(--primary));
+  border-radius: 12px;
+  text-decoration: none;
+  color: inherit;
+  cursor: pointer;
+  position: relative;
+  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.stats-grid-4 > a.stat-card-link {
+  height: 100%;
+}
+
+.seat-alert-banner {
+  margin-bottom: 20px;
+  padding: 14px 18px;
+}
+
+a.stat-card-link:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.09);
+  border-color: var(--stat-color, #93c5fd);
+}
+
+a.stat-card-link:focus-visible {
+  outline: 3px solid #3b82f6;
+  outline-offset: 2px;
+}
+
+a.stat-card-link .stat-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: var(--stat-bg, rgba(37, 99, 235, 0.1));
+  color: var(--stat-color, var(--primary));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+  flex-shrink: 0;
+}
+
+a.stat-card-link .stat-info {
+  flex: 1;
+  min-width: 0;
+}
+
+a.stat-card-link .stat-value {
+  font-size: 24px;
+  font-weight: 800;
+  line-height: 1.15;
+  color: #0f172a;
+}
+
+a.stat-card-link .stat-label {
+  font-size: 13px;
+  font-weight: 700;
+  color: #334155;
+  margin-top: 2px;
+}
+
+a.stat-card-link .stat-change {
+  font-size: 11.5px;
+  font-weight: 600;
+  margin-top: 3px;
+  color: var(--stat-color, #64748b);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+a.stat-card-link .stat-arrow {
+  color: #94a3b8;
+  font-size: 14px;
+  flex-shrink: 0;
+  transition: transform 0.18s ease, color 0.18s ease;
+}
+
+a.stat-card-link:hover .stat-arrow {
+  transform: translateX(3px);
+  color: var(--stat-color, #2563eb);
+}
+
+/* Filter Chips */
+.filter-chips-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1d4ed8;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.filter-chip:hover {
+  background: #dbeafe;
+}
+
+.filter-chip-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  line-height: 1;
+  font-weight: 800;
+  margin-left: 2px;
+}
+
+/* Skeleton Loader */
+.skeleton-shimmer {
+  background: linear-gradient(90deg, #f1f5f9 25%, #e2e8f0 50%, #f1f5f9 75%);
+  background-size: 200% 100%;
+  animation: adminShimmer 1.2s infinite linear;
+  border-radius: 8px;
+}
+
+@keyframes adminShimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+/* Seat Modal Searchable Student Picker & Occupants */
+.student-pick-list {
+  max-height: 220px;
+  overflow-y: auto;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #ffffff;
+  margin-top: 6px;
+}
+
+.student-pick-item {
+  width: 100%;
+  text-align: left;
+  padding: 9px 12px;
+  border: none;
+  border-bottom: 1px solid #f1f5f9;
+  background: #ffffff;
+  cursor: pointer;
+  display: block;
+  font-family: inherit;
+  transition: background 0.14s ease;
+}
+
+.student-pick-item:last-child {
+  border-bottom: none;
+}
+
+.student-pick-item:hover {
+  background: #f8fafc;
+}
+
+.student-pick-item.selected {
+  background: #eff6ff;
+  border-left: 3px solid #2563eb;
+}
+
+.occupant-card {
+  background: #fff5f5;
+  border: 1px solid #fecaca;
+  border-radius: 10px;
+  padding: 12px 14px;
+  margin-bottom: 10px;
+}
+
+.occupant-card:last-child {
+  margin-bottom: 0;
+}
+
+/* Compact Actions Dropdown for Students Table */
+.more-actions-wrap {
+  position: relative;
+  display: inline-block;
+}
+
+.more-actions-menu {
+  display: none;
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  min-width: 175px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.15);
+  z-index: 90;
+  padding: 5px;
+}
+
+.more-actions-menu.open {
+  display: block;
+}
+
+.more-actions-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border: none;
+  background: transparent;
+  border-radius: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #334155;
+  text-decoration: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.more-actions-item:hover {
+  background: #f1f5f9;
+}
+
+.more-actions-item.danger {
+  color: #dc2626;
+}
+
+.more-actions-item.danger:hover {
+  background: #fef2f2;
+}
+
+/* Mobile-safe centered seat modal */
+.seat-modal-backdrop {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  background: rgba(15, 23, 42, 0.65);
+  backdrop-filter: blur(2px);
+  padding: 16px;
+  overflow-y: auto;
+  align-items: center;
+  justify-content: center;
+}
+
+.seat-modal-backdrop.open {
+  display: flex;
+}
+
+.seat-modal-card {
+  background: #ffffff;
+  width: 100%;
+  max-width: 560px;
+  max-height: 90vh;
+  border-radius: 14px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 25px 60px rgba(0, 0, 0, 0.35);
+}
+
+.seat-modal-body {
+  padding: 20px;
+  overflow-y: auto;
+  flex: 1;
 }
 

@@ -787,7 +787,7 @@ async function runImportDryRun(file1Buffer, file2Buffer, adminId) {
       registrationDate: tsParsed.valid ? tsParsed.date : effectiveJoiningDate,
       accountStatus,
       approvalStatus,
-      paymentStatus: paymentData ? paymentData.status : 'pending',
+      paymentStatus: paymentData ? paymentData.status : 'none',
       balanceDue: paymentData && paymentData.status === 'due' ? paymentData.amount : 0,
       paymentMethod: 'cash',
       bookingData,

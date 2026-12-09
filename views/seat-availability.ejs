@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="description" content="View real-time physical seat availability at <%= libraryName %> — Exactly 43 study desks." />
+  <meta name="description" content="View real-time physical seat availability at <%= libraryName %> — <%= totalCount %> study desks." />
   <title><%= title %></title>
   <link rel="icon" href="/images/logo.jpg" />
   <link rel="stylesheet" href="/css/style.css" />
@@ -41,7 +41,7 @@
       <span class="badge badge-primary" style="margin-bottom:8px;">Live Hall Plan</span>
       <h1 style="font-size:clamp(1.6rem,3.2vw,2.2rem);margin-bottom:10px;">Physical Seat Availability</h1>
       <p style="color:var(--text-muted);font-size:14.5px;">
-        Accurate 43-seat room layout. Desks 13, 14, 15, 17, and 19 are reserved/locked. Tap any green desk to book.
+        Live <%= totalCount %>-seat room layout. Locked desks cannot be reserved. Tap any green desk to book.
       </p>
     </div>
 
@@ -73,7 +73,7 @@
           <i class="fa-solid fa-lock"></i>
         </div>
         <div>
-          <% const lockedCount = seats.filter(s => s.status === 'locked' || s.status === 'maintenance').length; %>
+          <% const lockedCount = seats.filter(s => ['locked', 'maintenance', 'disabled'].includes(s.status)).length; %>
           <div style="font-size:22px;font-weight:800;color:#475569;"><%= lockedCount %></div>
           <div style="font-size:12.5px;color:var(--text-muted);">Locked / Unavailable</div>
         </div>
@@ -84,7 +84,7 @@
           <i class="fa-solid fa-chair"></i>
         </div>
         <div>
-          <div style="font-size:22px;font-weight:800;color:#1d4ed8;">43</div>
+          <div style="font-size:22px;font-weight:800;color:#1d4ed8;"><%= totalCount %></div>
           <div style="font-size:12.5px;color:var(--text-muted);">Total Physical Seats</div>
         </div>
       </div>
@@ -122,7 +122,7 @@
         if (s.status === 'occupied') {
           statusLabel = 'Booked';
           statusIcon = 'fa-solid fa-user';
-        } else if (s.status === 'locked' || s.status === 'maintenance') {
+        } else if (s.status === 'locked' || s.status === 'maintenance' || s.status === 'disabled') {
           statusClass = 'locked';
           statusLabel = 'Locked';
           statusIcon = 'fa-solid fa-lock';
@@ -146,7 +146,7 @@
       <div class="hall-blueprint-header">
         <div class="hall-blueprint-title">
           <i class="fa-solid fa-compass-drafting" style="color:var(--primary);"></i>
-          <span>Official Hall Floor Plan (43 Desks)</span>
+          <span>Official Hall Floor Plan (<%= totalCount %> Desks)</span>
         </div>
         <span class="hall-scroll-hint"><i class="fa-solid fa-arrows-left-right"></i> Scroll horizontally to view all seats</span>
       </div>
@@ -242,6 +242,19 @@
                   <% [27, 28, 29, 30].forEach(num => renderSeat(num)); %>
                 </div>
               </div>
+
+              <% const extraPubSeats = seats.filter(s => { const n = Number(s.seatNumber); return Number.isNaN(n) || n > 43 || n < 1; }); %>
+              <% if (extraPubSeats.length > 0) { %>
+                <div class="hall-block-card">
+                  <div class="hall-block-header">
+                    <span>Extra Seats</span>
+                    <span style="font-size:10px;color:#94a3b8;"><%= extraPubSeats.length %> Desk(s)</span>
+                  </div>
+                  <div class="hall-row-grid cols-4">
+                    <% extraPubSeats.forEach(s => renderSeat(s.seatNumber)); %>
+                  </div>
+                </div>
+              <% } %>
 
             </div>
 

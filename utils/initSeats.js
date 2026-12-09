@@ -56,12 +56,12 @@ const initSeats = async () => {
   try {
     const existingSeats = await Seat.find();
 
-    // Check if seats already match the 43 numbered format
+    // Check if seats already match the numbered format (43 or more dynamically added seats)
     const hasOldFormat = existingSeats.some((s) => s.seatNumber.startsWith('A-') || s.seatNumber.startsWith('B-'));
-    const is43Configured = existingSeats.length === 43 && !hasOldFormat;
+    const isConfigured = existingSeats.length >= 43 && !hasOldFormat;
 
-    if (is43Configured) {
-      // Respect admin lock/unlock edits stored in DB — do not overwrite seat statuses on restart
+    if (isConfigured) {
+      // Respect admin lock/unlock edits and added seats stored in DB — do not overwrite on restart
       return;
     }
 

@@ -148,15 +148,15 @@ const startServer = async () => {
       res.render('home', {
         title: `${process.env.LIBRARY_NAME || 'SR Library'} - Physical Study Library & Seat Booking`,
         libraryName: process.env.LIBRARY_NAME || 'SR Library',
-        availableSeats: availableSeats !== undefined ? availableSeats : 38,
-        totalSeats: totalSeats || 43,
+        availableSeats: availableSeats !== undefined ? availableSeats : 0,
+        totalSeats: totalSeats || 0,
       });
     } catch (e) {
       res.render('home', {
         title: `${process.env.LIBRARY_NAME || 'SR Library'} - Physical Study Library & Seat Booking`,
         libraryName: process.env.LIBRARY_NAME || 'SR Library',
-        availableSeats: 38,
-        totalSeats: 43,
+        availableSeats: 0,
+        totalSeats: 0,
       });
     }
   });

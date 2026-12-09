@@ -66,11 +66,17 @@ router.get('/students/import/dry-run/:token/csv', adminAuth, requireSuperAdmin, 
 router.post('/students/import/confirm', adminAuth, requireSuperAdmin, importController.confirmImportCsv);
 
 router.get('/seats', adminAuth, adminController.getSeats);
+router.post('/seats/add', adminAuth, adminController.addSeatAdmin);
+router.post('/seats/bulk-add', adminAuth, adminController.bulkAddSeatsAdmin);
+router.get('/seats/suggest', adminAuth, adminController.suggestSeatsAdmin);
+router.post('/seats/assign-bulk', adminAuth, adminController.bulkAssignSeatsAdmin);
 router.post('/seats/:id/status', adminAuth, adminController.updateSeatStatus);
 router.get('/bookings', adminAuth, adminController.getBookings);
 router.post('/bookings/:id/cancel', adminAuth, adminController.cancelBooking);
 router.get('/api/seats', adminAuth, adminController.getSeatsApi);
 router.get('/payments', adminAuth, adminController.getPayments);
+router.get('/payments/inactive-pending-audit', adminAuth, requireSuperAdmin, adminController.getInactivePendingAudit);
+router.post('/payments/void-inactive-pending', adminAuth, requireSuperAdmin, adminController.voidInactivePendingAdmin);
 router.get('/students/:id', adminAuth, adminController.getStudentDetail);
 router.get('/api/students/:id', adminAuth, adminController.getStudentJson);
 router.get('/students/:id/print', adminAuth, adminController.printStudentForm);
@@ -99,6 +105,7 @@ router.get('/reports', adminAuth, adminController.getReportsPage);
 router.get('/activity-log', adminAuth, adminController.getActivityLogPage);
 router.get('/settings', adminAuth, adminController.getSettingsPage);
 router.post('/settings/email-toggles', adminAuth, adminController.updateEmailToggles);
+router.post('/settings/shift-slots', adminAuth, adminController.updateShiftSlotsAdmin);
 router.post(
   '/settings/profile',
   adminAuth,

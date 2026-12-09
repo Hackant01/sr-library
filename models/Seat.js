@@ -27,8 +27,13 @@ const seatSchema = new mongoose.Schema(
     },
     status: {
       type: String,
-      enum: ['available', 'occupied', 'maintenance', 'locked'],
+      enum: ['available', 'occupied', 'maintenance', 'locked', 'disabled'],
       default: 'available',
+    },
+    label: {
+      type: String,
+      trim: true,
+      default: '',
     },
     lockReason: {
       type: String,

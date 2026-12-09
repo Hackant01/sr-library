@@ -42,6 +42,20 @@ const librarySettingsSchema = new mongoose.Schema(
       paymentReceiptEmail: { type: Boolean, default: true },
       expiryReminderEmail: { type: Boolean, default: true },
     },
+    shiftSlots: {
+      fourHour: {
+        start: { type: String, trim: true, default: '' },
+        end: { type: String, trim: true, default: '' },
+      },
+      sixHour: {
+        start: { type: String, trim: true, default: '' },
+        end: { type: String, trim: true, default: '' },
+      },
+      eightHour: {
+        start: { type: String, trim: true, default: '' },
+        end: { type: String, trim: true, default: '' },
+      },
+    },
     updatedBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Admin',

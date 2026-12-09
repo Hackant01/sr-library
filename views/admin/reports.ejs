@@ -19,9 +19,57 @@
       <%- include('./partials/topbar-user') %>
     </div>
     <div class="admin-content">
+      <div class="stats-grid-4 mb-24">
+        <a href="/admin/payments?status=paid" class="stat-card-link" style="--stat-color:#16a34a;--stat-bg:rgba(22,163,74,0.1);">
+          <div class="stat-icon"><i class="fa-solid fa-coins"></i></div>
+          <div class="stat-info">
+            <div class="stat-value" style="color:#15803d;">₹<%= (stats?.totalRevenue || 0).toLocaleString('en-IN') %></div>
+            <div class="stat-label">Verified Revenue</div>
+            <div class="stat-change">View paid transactions</div>
+          </div>
+          <span class="stat-arrow"><i class="fa-solid fa-arrow-right"></i></span>
+        </a>
+
+        <a href="/admin/payments?status=pending" class="stat-card-link" style="--stat-color:#d97706;--stat-bg:rgba(217,119,6,0.1);">
+          <div class="stat-icon"><i class="fa-solid fa-clock-rotate-left"></i></div>
+          <div class="stat-info">
+            <div class="stat-value" style="color:#b45309;">₹<%= (stats?.pendingDuesAmount || 0).toLocaleString('en-IN') %></div>
+            <div class="stat-label">Pending Dues (<%= (stats?.pendingDuesCount || 0).toLocaleString('en-IN') %>)</div>
+            <div class="stat-change">Inspect dues queue</div>
+          </div>
+          <span class="stat-arrow"><i class="fa-solid fa-arrow-right"></i></span>
+        </a>
+
+        <a href="/admin/seats" class="stat-card-link" style="--stat-color:#2563eb;--stat-bg:rgba(37,99,235,0.1);">
+          <div class="stat-icon"><i class="fa-solid fa-chair"></i></div>
+          <div class="stat-info">
+            <div class="stat-value"><%= (stats?.occupiedSeats || 0).toLocaleString('en-IN') %> / <%= (stats?.totalSeats || 0).toLocaleString('en-IN') %></div>
+            <div class="stat-label">Desk Occupancy</div>
+            <div class="stat-change"><%= (stats?.seatWaitingCount || 0).toLocaleString('en-IN') %> awaiting seat</div>
+          </div>
+          <span class="stat-arrow"><i class="fa-solid fa-arrow-right"></i></span>
+        </a>
+
+        <a href="/admin/students?status=active" class="stat-card-link" style="--stat-color:var(--primary);--stat-bg:rgba(26,35,126,0.1);">
+          <div class="stat-icon"><i class="fa-solid fa-users"></i></div>
+          <div class="stat-info">
+            <div class="stat-value"><%= (stats?.activeStudents || 0).toLocaleString('en-IN') %> / <%= (stats?.totalStudents || 0).toLocaleString('en-IN') %></div>
+            <div class="stat-label">Active Students</div>
+            <div class="stat-change">Open active student list</div>
+          </div>
+          <span class="stat-arrow"><i class="fa-solid fa-arrow-right"></i></span>
+        </a>
+      </div>
+
       <div class="card">
-        <div class="card-header"><div class="card-title"><i class="fa-solid fa-chart-line"></i> Library Reports</div></div>
-        <div class="card-body">Full monthly revenue, seat occupancy, student growth, dues reports &amp; CSV export coming in Part H.</div>
+        <div class="card-header"><div class="card-title"><i class="fa-solid fa-chart-line"></i> Library Reports &amp; Quick Exports</div></div>
+        <div class="card-body">
+          <div style="display:flex;gap:12px;flex-wrap:wrap;">
+            <a href="/admin/students/export-csv" class="btn btn-primary btn-sm"><i class="fa-solid fa-file-csv"></i> Export Students CSV</a>
+            <a href="/admin/payments?status=pending" class="btn btn-ghost btn-sm"><i class="fa-solid fa-list-check"></i> View Pending Dues List</a>
+            <a href="/admin/seats#waiting-list" class="btn btn-ghost btn-sm"><i class="fa-solid fa-chair"></i> View Waiting Seat List</a>
+          </div>
+        </div>
       </div>
     </div>
   </div>

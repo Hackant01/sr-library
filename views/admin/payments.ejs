@@ -12,7 +12,7 @@
 <body>
 <div class="admin-wrapper">
 
-  <%- include('./partials/sidebar', { currentPage: 'payments', pendingCount: stats.pendingCashPayments }) %>
+  <%- include('./partials/sidebar', { currentPage: 'payments' }) %>
 
   <div class="admin-main">
     <div class="admin-topbar">
@@ -26,52 +26,47 @@
 
     <div class="admin-content">
 
-      <!-- Payment Statistics Cards -->
-      <div class="admin-stats-grid mb-24" style="grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));gap:16px;">
-        <div class="stat-card" style="--stat-color:#16a34a;--stat-bg:rgba(22,163,74,0.1);border:1px solid #bbf7d0;">
-          <div class="stat-icon">💰</div>
+      <!-- Clickable Payment Statistics Cards (4-Column Grid) -->
+      <div class="stats-grid-4 mb-24">
+        <a href="/admin/payments?status=paid" class="stat-card-link" style="--stat-color:#16a34a;--stat-bg:rgba(22,163,74,0.1);">
+          <div class="stat-icon"><i class="fa-solid fa-coins"></i></div>
           <div class="stat-info">
             <div class="stat-value" style="color:#15803d;">₹<%= (stats.totalRevenue || 0).toLocaleString('en-IN') %></div>
             <div class="stat-label">Total Revenue</div>
-            <div class="stat-change" style="color:#16a34a;">Sum of all paid records</div>
+            <div class="stat-change"><%= (stats.totalPaidCount || 0).toLocaleString('en-IN') %> verified fees</div>
           </div>
-        </div>
+          <span class="stat-arrow"><i class="fa-solid fa-arrow-right"></i></span>
+        </a>
 
-        <div class="stat-card" style="--stat-color:#0284c7;--stat-bg:rgba(2,132,199,0.1);border:1px solid #bae6fd;">
-          <div class="stat-icon">💳</div>
+        <a href="/admin/payments?method=online&amp;status=paid" class="stat-card-link" style="--stat-color:#0284c7;--stat-bg:rgba(2,132,199,0.1);">
+          <div class="stat-icon"><i class="fa-solid fa-credit-card"></i></div>
           <div class="stat-info">
             <div class="stat-value" style="color:#0369a1;">₹<%= (stats.onlineRevenue || 0).toLocaleString('en-IN') %></div>
             <div class="stat-label">Online Revenue</div>
-            <div class="stat-change" style="color:#0284c7;"><%= stats.onlineCount || 0 %> paid online</div>
+            <div class="stat-change"><%= (stats.onlineCount || 0).toLocaleString('en-IN') %> paid online</div>
           </div>
-        </div>
+          <span class="stat-arrow"><i class="fa-solid fa-arrow-right"></i></span>
+        </a>
 
-        <div class="stat-card" style="--stat-color:#059669;--stat-bg:rgba(5,150,105,0.1);border:1px solid #a7f3d0;">
-          <div class="stat-icon">💵</div>
+        <a href="/admin/payments?method=cash&amp;status=paid" class="stat-card-link" style="--stat-color:#059669;--stat-bg:rgba(5,150,105,0.1);">
+          <div class="stat-icon"><i class="fa-solid fa-money-bill-wave"></i></div>
           <div class="stat-info">
             <div class="stat-value" style="color:#047857;">₹<%= (stats.cashRevenue || 0).toLocaleString('en-IN') %></div>
             <div class="stat-label">Cash Revenue</div>
-            <div class="stat-change" style="color:#059669;"><%= stats.cashCount || 0 %> paid at desk</div>
+            <div class="stat-change"><%= (stats.cashCount || 0).toLocaleString('en-IN') %> paid at desk</div>
           </div>
-        </div>
+          <span class="stat-arrow"><i class="fa-solid fa-arrow-right"></i></span>
+        </a>
 
-        <div class="stat-card" style="--stat-color:#d97706;--stat-bg:rgba(217,119,6,0.1);border:1px solid #fde68a;">
-          <div class="stat-icon">⏳</div>
+        <a href="/admin/payments?status=pending" class="stat-card-link" style="--stat-color:#d97706;--stat-bg:rgba(217,119,6,0.1);">
+          <div class="stat-icon"><i class="fa-solid fa-clock-rotate-left"></i></div>
           <div class="stat-info">
-            <div class="stat-value" style="color:#b45309;"><%= stats.pendingCashPayments || 0 %></div>
-            <div class="stat-label">Pending Cash Payments</div>
-            <div class="stat-change" style="color:#d97706;">Action required at desk</div>
+            <div class="stat-value" style="color:#b45309;">₹<%= (stats.pendingDuesAmount || 0).toLocaleString('en-IN') %></div>
+            <div class="stat-label">Pending Dues</div>
+            <div class="stat-change"><%= (stats.pendingDuesCount || stats.pendingCashPayments || 0).toLocaleString('en-IN') %> pending / due</div>
           </div>
-        </div>
-
-        <div class="stat-card" style="--stat-color:#6366f1;--stat-bg:rgba(99,102,241,0.1);border:1px solid #c7d2fe;">
-          <div class="stat-icon">🧾</div>
-          <div class="stat-info">
-            <div class="stat-value" style="color:#4f46e5;"><%= stats.totalPaidCount || 0 %></div>
-            <div class="stat-label">Total Paid Registrations</div>
-            <div class="stat-change" style="color:#6366f1;">All completed fees</div>
-          </div>
-        </div>
+          <span class="stat-arrow"><i class="fa-solid fa-arrow-right"></i></span>
+        </a>
       </div>
 
       <!-- Filters Form -->
@@ -95,6 +90,24 @@
           <a href="/admin/payments" class="btn btn-ghost btn-sm">Reset Filters</a>
         </div>
       </form>
+
+      <!-- Active Filter Chips -->
+      <%
+        const payChips = [];
+        if (method) payChips.push({ key: 'method', label: 'Method: ' + method.toUpperCase() });
+        if (status) payChips.push({ key: 'status', label: 'Status: ' + (status === 'pending' ? 'Pending / Due' : status) });
+      %>
+      <% if (payChips.length > 0) { %>
+        <div class="filter-chips-bar">
+          <% payChips.forEach(ch => { %>
+            <button type="button" class="filter-chip js-remove-payment-chip" data-param="<%= ch.key %>">
+              <span><%= ch.label %></span>
+              <span class="filter-chip-close">×</span>
+            </button>
+          <% }) %>
+          <a href="/admin/payments" style="font-size:12px;color:#64748b;margin-left:4px;">Clear all</a>
+        </div>
+      <% } %>
 
       <!-- Payments Table -->
       <div class="card">
@@ -170,7 +183,12 @@
                   </td>
                   <td>
                     <% if (p.student) { %>
-                      <div style="display:flex;gap:6px;">
+                      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                        <% if (p.status === 'pending' || p.status === 'due') { %>
+                          <button type="button" class="btn btn-sm btn-success js-pay-mark-cash" data-id="<%= p.student._id %>" data-name="<%= p.student.fullName %>" style="background:#059669;border:none;color:#fff;">
+                            <i class="fa-solid fa-check"></i> Mark Paid
+                          </button>
+                        <% } %>
                         <a href="/admin/students/<%= p.student._id %>" class="btn btn-sm btn-info" title="View Details">👁 Details</a>
                         <a href="/admin/students/<%= p.student._id %>/print" target="_blank" class="btn btn-sm btn-ghost" title="Print Form">🖨️ Print</a>
                       </div>
@@ -208,9 +226,25 @@
   </div>
 </div>
 
+<div class="toast-container" id="toastContainer"></div>
 <script src="/js/admin.js"></script>
 <script>
   document.addEventListener('DOMContentLoaded', function () {
+    document.querySelectorAll('.js-remove-payment-chip').forEach(function (chip) {
+      chip.addEventListener('click', function () {
+        const url = new URL(window.location.href);
+        url.searchParams.delete(chip.dataset.param);
+        url.searchParams.delete('page');
+        window.location.href = url.pathname + url.search;
+      });
+    });
+    document.querySelectorAll('.js-pay-mark-cash').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        if (typeof openCashModal === 'function') {
+          openCashModal(btn.dataset.id, btn.dataset.name);
+        }
+      });
+    });
     const form = document.getElementById('paymentFilterForm');
     document.getElementById('paymentMethodFilter')?.addEventListener('change', () => form?.submit());
     document.getElementById('paymentStatusFilter')?.addEventListener('change', () => form?.submit());

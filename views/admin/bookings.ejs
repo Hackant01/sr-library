@@ -26,34 +26,47 @@
 
     <div class="admin-content">
 
-      <!-- Stat Cards -->
-      <div class="admin-stats-grid" style="grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));gap:16px;margin-bottom:24px;">
-        <div class="stat-card" style="--stat-color:#16a34a;--stat-bg:rgba(22,163,74,0.1);border:1px solid #bbf7d0;">
-          <div class="stat-icon"><i class="fa-solid fa-calendar-check" style="color:#16a34a;"></i></div>
+      <!-- Clickable Stat Cards (4-Column Grid) -->
+      <div class="stats-grid-4 mb-24">
+        <a href="/admin/bookings?status=active" class="stat-card-link" style="--stat-color:#16a34a;--stat-bg:rgba(22,163,74,0.1);">
+          <div class="stat-icon"><i class="fa-solid fa-calendar-check"></i></div>
           <div class="stat-info">
-            <div class="stat-value" style="color:#15803d;"><%= stats.totalActive %></div>
+            <div class="stat-value" style="color:#15803d;"><%= (stats.totalActive || 0).toLocaleString('en-IN') %></div>
             <div class="stat-label">Active Bookings</div>
-            <div class="stat-change" style="color:#16a34a;">Live seated students</div>
+            <div class="stat-change">Live seated &amp; active terms</div>
           </div>
-        </div>
+          <span class="stat-arrow"><i class="fa-solid fa-arrow-right"></i></span>
+        </a>
 
-        <div class="stat-card" style="--stat-color:#0284c7;--stat-bg:rgba(2,132,199,0.1);border:1px solid #bae6fd;">
-          <div class="stat-icon"><i class="fa-solid fa-circle-check" style="color:#0284c7;"></i></div>
+        <a href="/admin/bookings?status=completed" class="stat-card-link" style="--stat-color:#0284c7;--stat-bg:rgba(2,132,199,0.1);">
+          <div class="stat-icon"><i class="fa-solid fa-circle-check"></i></div>
           <div class="stat-info">
-            <div class="stat-value" style="color:#0369a1;"><%= stats.totalCompleted %></div>
+            <div class="stat-value" style="color:#0369a1;"><%= (stats.totalCompleted || 0).toLocaleString('en-IN') %></div>
             <div class="stat-label">Completed Sessions</div>
-            <div class="stat-change" style="color:#0284c7;">Past seat terms</div>
+            <div class="stat-change">Past seat terms</div>
           </div>
-        </div>
+          <span class="stat-arrow"><i class="fa-solid fa-arrow-right"></i></span>
+        </a>
 
-        <div class="stat-card" style="--stat-color:#dc2626;--stat-bg:rgba(220,38,38,0.1);border:1px solid #fecaca;">
-          <div class="stat-icon"><i class="fa-solid fa-ban" style="color:#dc2626;"></i></div>
+        <a href="/admin/bookings?status=cancelled" class="stat-card-link" style="--stat-color:#dc2626;--stat-bg:rgba(220,38,38,0.1);">
+          <div class="stat-icon"><i class="fa-solid fa-ban"></i></div>
           <div class="stat-info">
-            <div class="stat-value" style="color:#b91c1c;"><%= stats.totalCancelled %></div>
+            <div class="stat-value" style="color:#b91c1c;"><%= (stats.totalCancelled || 0).toLocaleString('en-IN') %></div>
             <div class="stat-label">Cancelled Bookings</div>
-            <div class="stat-change" style="color:#dc2626;">Freed seats</div>
+            <div class="stat-change">Freed desks</div>
           </div>
-        </div>
+          <span class="stat-arrow"><i class="fa-solid fa-arrow-right"></i></span>
+        </a>
+
+        <a href="/admin/bookings" class="stat-card-link" style="--stat-color:var(--primary);--stat-bg:rgba(26,35,126,0.1);">
+          <div class="stat-icon"><i class="fa-solid fa-list"></i></div>
+          <div class="stat-info">
+            <div class="stat-value"><%= ((stats.totalActive || 0) + (stats.totalCompleted || 0) + (stats.totalCancelled || 0)).toLocaleString('en-IN') %></div>
+            <div class="stat-label">All Bookings</div>
+            <div class="stat-change">Clear filters</div>
+          </div>
+          <span class="stat-arrow"><i class="fa-solid fa-arrow-right"></i></span>
+        </a>
       </div>
 
       <!-- Search & Filter Toolbar -->
@@ -91,6 +104,26 @@
           <a href="/admin/bookings" class="btn btn-ghost btn-sm">Reset</a>
         </div>
       </form>
+
+      <!-- Active Filter Chips -->
+      <%
+        const bkChips = [];
+        if (search) bkChips.push({ key: 'search', label: 'Search: ' + search });
+        if (status) bkChips.push({ key: 'status', label: 'Status: ' + status.charAt(0).toUpperCase() + status.slice(1) });
+        if (date) bkChips.push({ key: 'date', label: 'Date: ' + date });
+        if (typeof seatFilter !== 'undefined' && seatFilter) bkChips.push({ key: 'seat', label: 'Seat: ' + seatFilter });
+      %>
+      <% if (bkChips.length > 0) { %>
+        <div class="filter-chips-bar">
+          <% bkChips.forEach(ch => { %>
+            <button type="button" class="filter-chip js-remove-booking-chip" data-param="<%= ch.key %>">
+              <span><%= ch.label %></span>
+              <span class="filter-chip-close">×</span>
+            </button>
+          <% }) %>
+          <a href="/admin/bookings" style="font-size:12px;color:#64748b;margin-left:4px;">Clear all</a>
+        </div>
+      <% } %>
 
       <!-- Bookings Table / Cards -->
       <div class="card">
@@ -130,9 +163,9 @@
 
                     <td data-label="Seat">
                       <% if (b.seatNumber) { %>
-                        <span class="badge" style="background:#e0e7ff;color:#4338ca;font-size:13px;font-weight:700;padding:4px 10px;">
-                          Seat <%= b.seatNumber %>
-                        </span>
+                        <a href="/admin/seats?seat=<%= encodeURIComponent(b.seatNumber) %>" class="badge" style="background:#e0e7ff;color:#4338ca;font-size:13px;font-weight:700;padding:4px 10px;text-decoration:none;">
+                          Seat <%= b.seatNumber %> →
+                        </a>
                       <% } else { %>
                         <span class="badge badge-gray" style="font-size:12px;">Unassigned</span>
                       <% } %>
@@ -230,6 +263,14 @@
   }
 
   document.addEventListener('DOMContentLoaded', function () {
+    document.querySelectorAll('.js-remove-booking-chip').forEach(function (chip) {
+      chip.addEventListener('click', function () {
+        const url = new URL(window.location.href);
+        url.searchParams.delete(chip.dataset.param);
+        url.searchParams.delete('page');
+        window.location.href = url.pathname + url.search;
+      });
+    });
     document.getElementById('bookingStatusFilter')?.addEventListener('change', function () { this.form?.submit(); });
     document.getElementById('bookingDateFilter')?.addEventListener('change', function () { this.form?.submit(); });
     document.querySelectorAll('.booking-cancel-btn').forEach(function (btn) {

@@ -49,6 +49,16 @@ const bookingSchema = new mongoose.Schema(
       type: String,
       default: 'Full Day (6:00 AM - 11:00 PM)',
     },
+    shiftStart: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    shiftEnd: {
+      type: String,
+      trim: true,
+      default: '',
+    },
     planId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Plan',

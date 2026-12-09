@@ -189,6 +189,27 @@
         </div>
       </form>
 
+      <!-- Active Filter Chips -->
+      <%
+        const studentChips = [];
+        if (search) studentChips.push({ key: 'search', label: 'Search: ' + search });
+        if (status) studentChips.push({ key: 'status', label: 'Status: ' + status.charAt(0).toUpperCase() + status.slice(1) });
+        if (method) studentChips.push({ key: 'method', label: 'Method: ' + method.toUpperCase() });
+        if (payment) studentChips.push({ key: 'payment', label: 'Payment: ' + payment });
+        if (approval) studentChips.push({ key: 'approval', label: 'Approval: ' + approval });
+      %>
+      <% if (studentChips.length > 0) { %>
+        <div class="filter-chips-bar" id="studentFilterChips">
+          <% studentChips.forEach(ch => { %>
+            <button type="button" class="filter-chip js-remove-student-chip" data-param="<%= ch.key %>">
+              <span><%= ch.label %></span>
+              <span class="filter-chip-close">×</span>
+            </button>
+          <% }) %>
+          <a href="/admin/students" style="font-size:12px;color:#64748b;margin-left:4px;">Clear all</a>
+        </div>
+      <% } %>
+
       <!-- Student Table Card -->
       <div class="card">
         <div class="students-table-scroll">
@@ -215,6 +236,7 @@
               <% } else { %>
                 <% students.forEach((s) => {
                   const activeSeat = seatByStudent && seatByStudent[String(s._id)];
+                  const isUnreserved = (s.membershipSlot || '').toLowerCase().includes('unreserved') || (s.subscriptionPlan || '').toLowerCase().includes('unreserved');
                 %>
                 <tr id="student-row-<%= s._id %>">
                   <td>
@@ -243,11 +265,17 @@
 
                   <td>
                     <div style="font-size:12.5px;font-weight:600;white-space:nowrap;"><%= s.subscriptionPlan || '1 Month Plan' %></div>
-                    <div style="font-size:11.5px;color:var(--text-muted);">
+                    <div style="font-size:11.5px;color:var(--text-muted);margin-top:2px;">
                       <% if (activeSeat) { %>
-                        <span class="badge badge-info" style="font-size:10.5px;padding:1px 7px;">Seat <%= activeSeat %></span>
+                        <a href="/admin/seats?seat=<%= encodeURIComponent(activeSeat) %>" class="badge badge-info" style="font-size:10.5px;padding:2px 8px;text-decoration:none;" title="Open Seat <%= activeSeat %> in layout">Seat <%= activeSeat %> →</a>
+                      <% } else if (isUnreserved) { %>
+                        <span class="badge badge-gray" style="font-size:10.5px;padding:2px 7px;" title="No fixed seat required">Unreserved (any free desk)</span>
+                      <% } else if (s.accountStatus === 'active' && !s.isDeleted) { %>
+                        <button type="button" class="btn btn-primary btn-icon-action js-quick-assign-seat" data-id="<%= s._id %>" data-name="<%= s.fullName %>" data-code="<%= s.studentId || 'Pending' %>" data-slot="<%= s.membershipSlot || 'Full Day Reserved' %>" style="font-size:10.5px;padding:2px 8px;">
+                          <i class="fa-solid fa-chair"></i> Assign Seat
+                        </button>
                       <% } else { %>
-                        No seat
+                        <span style="color:#94a3b8;">No seat</span>
                       <% } %>
                     </div>
                   </td>
@@ -293,26 +321,38 @@
                       <button type="button" class="btn btn-primary btn-icon-action js-edit-student" data-id="<%= s._id %>" title="Edit Student">
                         <i class="fa-solid fa-pen"></i> Edit
                       </button>
-                      <a href="/admin/students/<%= s._id %>/print" target="_blank" class="btn btn-ghost btn-icon-action" title="Print Membership Form">
-                        <i class="fa-solid fa-print"></i> Print
-                      </a>
-                      <button type="button" class="btn btn-ghost btn-icon-action js-reset-pwd" data-id="<%= s._id %>" data-name="<%= s.fullName %>" data-email="<%= s.email %>" title="Reset Password">
-                        <i class="fa-solid fa-key"></i> Reset Pwd
-                      </button>
-                      <% if (s.paymentMethod === 'cash' && s.paymentStatus === 'pending' && !s.isDeleted) { %>
-                        <button type="button" class="btn btn-success btn-icon-action js-cash-paid" data-id="<%= s._id %>" data-name="<%= s.fullName %>" title="Mark Cash Paid">
-                          <i class="fa-solid fa-check"></i> Cash
+                      <div class="more-actions-wrap">
+                        <button type="button" class="btn btn-ghost btn-icon-action js-more-actions-btn" aria-haspopup="true" aria-expanded="false" title="More Actions">
+                          More <i class="fa-solid fa-caret-down"></i>
                         </button>
-                      <% } %>
-                      <% if (s.isDeleted || s.accountStatus === 'archived') { %>
-                        <button type="button" class="btn btn-success btn-icon-action js-restore-student" data-id="<%= s._id %>" data-name="<%= s.fullName %>" title="Restore Student">
-                          <i class="fa-solid fa-rotate-left"></i> Restore
-                        </button>
-                      <% } else { %>
-                        <button type="button" class="btn btn-danger btn-icon-action js-delete-student" data-id="<%= s._id %>" data-name="<%= s.fullName %>" data-code="<%= s.studentId || s.email %>" title="Archive or Delete Student">
-                          <i class="fa-solid fa-trash"></i> Delete
-                        </button>
-                      <% } %>
+                        <div class="more-actions-menu">
+                          <% if (!s.isDeleted && s.accountStatus === 'active' && !isUnreserved) { %>
+                            <button type="button" class="more-actions-item js-quick-assign-seat" data-id="<%= s._id %>" data-name="<%= s.fullName %>" data-code="<%= s.studentId || 'Pending' %>" data-slot="<%= s.membershipSlot || 'Full Day Reserved' %>">
+                              <i class="fa-solid fa-chair" style="color:var(--primary);"></i> <%= activeSeat ? `Change Seat (${activeSeat})` : 'Assign Seat' %>
+                            </button>
+                          <% } %>
+                          <a href="/admin/students/<%= s._id %>/print" target="_blank" class="more-actions-item">
+                            <i class="fa-solid fa-print" style="color:#475569;"></i> Print Form
+                          </a>
+                          <button type="button" class="more-actions-item js-reset-pwd" data-id="<%= s._id %>" data-name="<%= s.fullName %>" data-email="<%= s.email %>">
+                            <i class="fa-solid fa-key" style="color:#0284c7;"></i> Reset Password
+                          </button>
+                          <% if ((s.paymentMethod === 'cash' || s.paymentStatus === 'due') && ['pending', 'due'].includes(s.paymentStatus) && !s.isDeleted) { %>
+                            <button type="button" class="more-actions-item js-cash-paid" data-id="<%= s._id %>" data-name="<%= s.fullName %>">
+                              <i class="fa-solid fa-check" style="color:#059669;"></i> Mark Cash Paid
+                            </button>
+                          <% } %>
+                          <% if (s.isDeleted || s.accountStatus === 'archived') { %>
+                            <button type="button" class="more-actions-item js-restore-student" data-id="<%= s._id %>" data-name="<%= s.fullName %>">
+                              <i class="fa-solid fa-rotate-left" style="color:#059669;"></i> Restore Student
+                            </button>
+                          <% } else { %>
+                            <button type="button" class="more-actions-item danger js-delete-student" data-id="<%= s._id %>" data-name="<%= s.fullName %>" data-code="<%= s.studentId || s.email %>">
+                              <i class="fa-solid fa-trash"></i> Delete / Archive
+                            </button>
+                          <% } %>
+                        </div>
+                      </div>
                     </div>
                   </td>
                 </tr>
@@ -475,6 +515,35 @@
         </button>
       </div>
     </form>
+  </div>
+</div>
+
+<!-- Quick Assign / Change Seat Modal -->
+<div class="seat-modal-backdrop" id="quickAssignSeatModal" role="dialog" aria-modal="true">
+  <div class="seat-modal-card" style="max-width:440px;">
+    <div style="background:linear-gradient(135deg,#1a237e 0%,#283593 100%);color:#fff;padding:15px 20px;display:flex;justify-content:space-between;align-items:center;">
+      <div>
+        <div style="font-size:16px;font-weight:800;"><i class="fa-solid fa-chair"></i> Assign Study Seat</div>
+        <div id="quickAssignSubtitle" style="font-size:12px;color:rgba(255,255,255,0.82);margin-top:2px;"></div>
+      </div>
+      <button type="button" id="closeQuickAssignBtn" style="background:rgba(255,255,255,0.16);border:none;color:#fff;width:30px;height:30px;border-radius:8px;cursor:pointer;">✕</button>
+    </div>
+    <div class="seat-modal-body">
+      <input type="hidden" id="quickAssignStudentId" />
+      <div style="margin-bottom:12px;">
+        <label style="display:block;font-size:12px;font-weight:700;margin-bottom:5px;">Select Available Desk *</label>
+        <select id="quickAssignSeatSelect" class="form-control">
+          <option value="">Loading desks...</option>
+        </select>
+      </div>
+      <div style="font-size:12px;color:#64748b;margin-bottom:14px;">
+        Existing active booking dates &amp; plan are preserved automatically.
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:10px;">
+        <button type="button" id="cancelQuickAssignBtn" class="btn btn-ghost btn-sm">Cancel</button>
+        <button type="button" id="confirmQuickAssignBtn" class="btn btn-primary btn-sm"><i class="fa-solid fa-check"></i> Confirm Assignment</button>
+      </div>
+    </div>
   </div>
 </div>
 
@@ -659,22 +728,128 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 
+  // Removable URL Filter Chips
+  document.querySelectorAll('.js-remove-student-chip').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      const url = new URL(window.location.href);
+      url.searchParams.delete(chip.dataset.param);
+      url.searchParams.delete('page');
+      window.location.href = url.pathname + url.search;
+    });
+  });
+
+  // Compact More Actions Dropdown
+  function closeAllMoreMenus() {
+    document.querySelectorAll('.more-actions-menu.open').forEach((m) => m.classList.remove('open'));
+  }
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('.more-actions-wrap')) closeAllMoreMenus();
+  });
+
+  // Quick Assign Seat Modal
+  const quickAssignModal = document.getElementById('quickAssignSeatModal');
+  const closeQuickAssign = () => quickAssignModal?.classList.remove('open');
+  document.getElementById('closeQuickAssignBtn')?.addEventListener('click', closeQuickAssign);
+  document.getElementById('cancelQuickAssignBtn')?.addEventListener('click', closeQuickAssign);
+  quickAssignModal?.addEventListener('click', (e) => { if (e.target === quickAssignModal) closeQuickAssign(); });
+
+  async function openQuickAssignModal(studentId, name, code, slot) {
+    document.getElementById('quickAssignStudentId').value = studentId;
+    document.getElementById('quickAssignSubtitle').textContent = `${name} (${code}) • ${slot}`;
+    const sel = document.getElementById('quickAssignSeatSelect');
+    sel.innerHTML = '<option value="">Loading desks...</option>';
+    quickAssignModal.classList.add('open');
+    try {
+      const res = await fetch('/admin/api/seats', { headers: { Accept: 'application/json' } });
+      const data = await res.json();
+      const ss = data.shiftSlots || {};
+      const hasShifts = Boolean((ss.fourHour?.start && ss.fourHour?.end) || (ss.sixHour?.start && ss.sixHour?.end) || (ss.eightHour?.start && ss.eightHour?.end));
+      const eligible = (data.seats || []).filter((st) => st.status === 'available' || (hasShifts && st.status === 'occupied'));
+      if (eligible.length === 0) {
+        sel.innerHTML = '<option value="">No free desks available</option>';
+        return;
+      }
+      sel.innerHTML = '<option value="">-- Choose a desk --</option>' + eligible.map((st) =>
+        `<option value="${st._id}">Seat ${st.seatNumber} (${st.section})${st.status === 'occupied' ? ' [Shared Shift]' : ''}</option>`
+      ).join('');
+    } catch (err) {
+      sel.innerHTML = '<option value="">Failed to load desks</option>';
+    }
+  }
+
+  document.getElementById('confirmQuickAssignBtn')?.addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    const studentId = document.getElementById('quickAssignStudentId').value;
+    const seatId = document.getElementById('quickAssignSeatSelect').value;
+    if (!seatId) return showToast('❌ Select a desk first.', 'danger');
+    btn.disabled = true;
+    const orig = btn.innerHTML;
+    btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Saving...';
+    try {
+      const res = await fetch(`/admin/seats/${seatId}/status`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ action: 'assign', studentId }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        showToast('✅ ' + data.message, 'success');
+        closeQuickAssign();
+        setTimeout(() => location.reload(), 600);
+      } else {
+        showToast('❌ ' + (data.message || 'Assignment failed'), 'danger');
+      }
+    } catch (err) {
+      showToast('❌ Error: ' + err.message, 'danger');
+    } finally {
+      btn.disabled = false;
+      btn.innerHTML = orig;
+    }
+  });
+
   // Table action delegation (zero inline onclick)
   document.getElementById('studentsTable')?.addEventListener('click', (e) => {
+    const moreBtn = e.target.closest('.js-more-actions-btn');
+    if (moreBtn) {
+      const menu = moreBtn.nextElementSibling;
+      const wasOpen = menu.classList.contains('open');
+      closeAllMoreMenus();
+      if (!wasOpen) menu.classList.add('open');
+      return;
+    }
+
+    const assignBtn = e.target.closest('.js-quick-assign-seat');
+    if (assignBtn) {
+      closeAllMoreMenus();
+      return openQuickAssignModal(assignBtn.dataset.id, assignBtn.dataset.name, assignBtn.dataset.code, assignBtn.dataset.slot);
+    }
+
     const editBtn = e.target.closest('.js-edit-student');
     if (editBtn) return openEditModal(editBtn.dataset.id);
 
     const resetBtn = e.target.closest('.js-reset-pwd');
-    if (resetBtn) return openResetPasswordModal(resetBtn.dataset.id, resetBtn.dataset.name, resetBtn.dataset.email);
+    if (resetBtn) {
+      closeAllMoreMenus();
+      return openResetPasswordModal(resetBtn.dataset.id, resetBtn.dataset.name, resetBtn.dataset.email);
+    }
 
     const cashBtn = e.target.closest('.js-cash-paid');
-    if (cashBtn) return openCashModal(cashBtn.dataset.id, cashBtn.dataset.name);
+    if (cashBtn) {
+      closeAllMoreMenus();
+      return openCashModal(cashBtn.dataset.id, cashBtn.dataset.name);
+    }
 
     const delBtn = e.target.closest('.js-delete-student');
-    if (delBtn) return confirmDeleteStudent(delBtn.dataset.id, delBtn.dataset.name, delBtn.dataset.code, isSuperAdmin);
+    if (delBtn) {
+      closeAllMoreMenus();
+      return confirmDeleteStudent(delBtn.dataset.id, delBtn.dataset.name, delBtn.dataset.code, isSuperAdmin);
+    }
 
     const resBtn = e.target.closest('.js-restore-student');
-    if (resBtn) return restoreStudent(resBtn.dataset.id, resBtn.dataset.name, resBtn);
+    if (resBtn) {
+      closeAllMoreMenus();
+      return restoreStudent(resBtn.dataset.id, resBtn.dataset.name, resBtn);
+    }
   });
 });
 </script>

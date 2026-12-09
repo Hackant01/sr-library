@@ -153,7 +153,7 @@ const studentSchema = new mongoose.Schema(
     },
     paymentStatus: {
       type: String,
-      enum: ['pending', 'paid', 'due', 'needs_review', 'failed'],
+      enum: ['pending', 'paid', 'due', 'needs_review', 'failed', 'none'],
       default: 'pending',
     },
     balanceDue: {

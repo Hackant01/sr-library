@@ -164,6 +164,21 @@
                 <i class="fa-solid fa-key"></i> Reset Password
               </button>
 
+              <% if (activeBooking && activeBooking.seat) { %>
+                <button type="button" id="detailChangeSeatBtn" class="btn btn-primary btn-block" style="display:flex;align-items:center;justify-content:center;gap:6px;">
+                  <i class="fa-solid fa-arrows-left-right"></i> Change Seat (<%= activeBooking.seatNumber %>)
+                </button>
+                <button type="button" id="detailFreeSeatBtn" class="btn btn-warning btn-block" style="display:flex;align-items:center;justify-content:center;gap:6px;">
+                  <i class="fa-solid fa-chair"></i> Free Seat
+                </button>
+              <% } else if (isUnreserved) { %>
+                <span class="badge badge-gray" style="justify-content:center;padding:7px;">Unreserved (any free desk)</span>
+              <% } else if (student.accountStatus === 'active' && !student.isDeleted) { %>
+                <button type="button" id="detailAssignSeatBtn" class="btn btn-primary btn-block" style="display:flex;align-items:center;justify-content:center;gap:6px;">
+                  <i class="fa-solid fa-chair"></i> Assign Seat
+                </button>
+              <% } %>
+
               <button type="button" id="detailDeleteBtn" class="btn btn-danger btn-block" style="display:flex;align-items:center;justify-content:center;gap:6px;">
                 <i class="fa-solid fa-trash"></i> Delete / Archive
               </button>
@@ -254,6 +269,15 @@
             <div class="card-body">
               <table class="detail-info-table">
                 <tr><td>Membership Slot</td><td><%= student.membershipSlot || 'Full Day Slot' %></td></tr>
+                <tr><td>Assigned Seat</td><td>
+                  <% if (activeBooking && activeBooking.seatNumber) { %>
+                    <a href="/admin/seats?seat=<%= encodeURIComponent(activeBooking.seatNumber) %>" class="badge badge-info" style="text-decoration:none;">Seat <%= activeBooking.seatNumber %> →</a>
+                  <% } else if (isUnreserved) { %>
+                    <span class="badge badge-gray">Unreserved (any free desk)</span>
+                  <% } else { %>
+                    <span style="color:#b45309;font-weight:600;">Not assigned</span>
+                  <% } %>
+                </td></tr>
                 <tr><td>Subscription Plan</td><td><%= student.subscriptionPlan || '1 Month Plan' %></td></tr>
                 <tr><td>Slot Timing</td><td><%= student.slotTiming || '6:00 AM - 10:00 PM' %></td></tr>
                 <tr><td>Joining Date</td><td><%= new Date(student.joiningDate).toLocaleDateString('en-IN', {day:'2-digit',month:'long',year:'numeric'}) %></td></tr>
@@ -550,6 +574,31 @@
   </div>
 </div>
 
+<!-- Assign / Change Seat Modal -->
+<div class="seat-modal-backdrop" id="detailSeatModal" role="dialog" aria-modal="true">
+  <div class="seat-modal-card" style="max-width:440px;">
+    <div style="background:linear-gradient(135deg,#1a237e 0%,#283593 100%);color:#fff;padding:15px 20px;display:flex;justify-content:space-between;align-items:center;">
+      <div>
+        <div style="font-size:16px;font-weight:800;" id="detailSeatModalTitle">Assign Study Seat</div>
+        <div style="font-size:12px;color:rgba(255,255,255,0.82);"><%= student.fullName %> (<%= student.studentId || 'Pending' %>)</div>
+      </div>
+      <button type="button" id="closeDetailSeatModalBtn" style="background:rgba(255,255,255,0.16);border:none;color:#fff;width:30px;height:30px;border-radius:8px;cursor:pointer;">✕</button>
+    </div>
+    <div class="seat-modal-body">
+      <div style="margin-bottom:12px;">
+        <label style="display:block;font-size:12px;font-weight:700;margin-bottom:5px;">Select Available Desk *</label>
+        <select id="detailSeatPickerSelect" class="form-control">
+          <option value="">Loading desks...</option>
+        </select>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:10px;">
+        <button type="button" id="cancelDetailSeatModalBtn" class="btn btn-ghost btn-sm">Cancel</button>
+        <button type="button" id="confirmDetailSeatBtn" class="btn btn-primary btn-sm"><i class="fa-solid fa-check"></i> Save Seat</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <div class="toast-container" id="toastContainer"></div>
 
 <script src="/js/admin.js"></script>
@@ -596,6 +645,99 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('emailTabResendBtn')?.addEventListener('click', (e) => resendEmail(studentId, studentName, e.currentTarget));
   document.getElementById('detailResetPwdBtn')?.addEventListener('click', () => openResetPasswordModal(studentId, studentName, studentEmail));
   document.getElementById('detailDeleteBtn')?.addEventListener('click', () => confirmDeleteStudent(studentId, studentName, studentCode, isSuperAdmin));
+
+  // Seat Assign / Change / Free on Student Details
+  const detailSeatModal = document.getElementById('detailSeatModal');
+  const currentSeatId = <%- JSON.stringify(activeBooking && activeBooking.seat ? String(activeBooking.seat._id || activeBooking.seat) : '') %>;
+  const currentBookingId = <%- JSON.stringify(activeBooking ? String(activeBooking._id) : '') %>;
+  const closeDetailSeatModal = () => detailSeatModal?.classList.remove('open');
+  document.getElementById('closeDetailSeatModalBtn')?.addEventListener('click', closeDetailSeatModal);
+  document.getElementById('cancelDetailSeatModalBtn')?.addEventListener('click', closeDetailSeatModal);
+  detailSeatModal?.addEventListener('click', (e) => { if (e.target === detailSeatModal) closeDetailSeatModal(); });
+
+  async function openDetailSeatPicker(modeLabel) {
+    document.getElementById('detailSeatModalTitle').textContent = modeLabel;
+    const sel = document.getElementById('detailSeatPickerSelect');
+    sel.innerHTML = '<option value="">Loading desks...</option>';
+    detailSeatModal.classList.add('open');
+    try {
+      const res = await fetch('/admin/api/seats', { headers: { Accept: 'application/json' } });
+      const data = await res.json();
+      const ss = data.shiftSlots || {};
+      const hasShifts = Boolean((ss.fourHour?.start && ss.fourHour?.end) || (ss.sixHour?.start && ss.sixHour?.end) || (ss.eightHour?.start && ss.eightHour?.end));
+      const eligible = (data.seats || []).filter((st) => String(st._id) !== currentSeatId && (st.status === 'available' || (hasShifts && st.status === 'occupied')));
+      if (eligible.length === 0) {
+        sel.innerHTML = '<option value="">No eligible desks available</option>';
+        return;
+      }
+      sel.innerHTML = '<option value="">-- Choose a desk --</option>' + eligible.map((st) =>
+        `<option value="${st._id}">Seat ${st.seatNumber} (${st.section})${st.status === 'occupied' ? ' [Shared Shift]' : ''}</option>`
+      ).join('');
+    } catch (err) {
+      sel.innerHTML = '<option value="">Error loading desks</option>';
+    }
+  }
+
+  document.getElementById('detailAssignSeatBtn')?.addEventListener('click', () => openDetailSeatPicker('Assign Study Seat'));
+  document.getElementById('detailChangeSeatBtn')?.addEventListener('click', () => openDetailSeatPicker('Change Study Seat'));
+
+  document.getElementById('confirmDetailSeatBtn')?.addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    const targetSeatId = document.getElementById('detailSeatPickerSelect').value;
+    if (!targetSeatId) return showToast('❌ Select a desk first.', 'danger');
+    btn.disabled = true;
+    const orig = btn.innerHTML;
+    btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Saving...';
+    try {
+      const endpoint = currentSeatId ? `/admin/seats/${currentSeatId}/status` : `/admin/seats/${targetSeatId}/status`;
+      const payload = currentSeatId
+        ? { action: 'change_seat', bookingId: currentBookingId, targetSeatId }
+        : { action: 'assign', studentId };
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (data.success) {
+        showToast('✅ ' + data.message, 'success');
+        closeDetailSeatModal();
+        setTimeout(() => location.reload(), 650);
+      } else {
+        showToast('❌ ' + (data.message || 'Seat operation failed'), 'danger');
+      }
+    } catch (err) {
+      showToast('❌ Error: ' + err.message, 'danger');
+    } finally {
+      btn.disabled = false;
+      btn.innerHTML = orig;
+    }
+  });
+
+  document.getElementById('detailFreeSeatBtn')?.addEventListener('click', async (e) => {
+    if (!currentSeatId) return;
+    if (!window.confirm('Free this student\'s current seat?')) return;
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    try {
+      const res = await fetch(`/admin/seats/${currentSeatId}/status`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ action: 'free', bookingId: currentBookingId }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        showToast('✅ ' + data.message, 'success');
+        setTimeout(() => location.reload(), 650);
+      } else {
+        showToast('❌ ' + (data.message || 'Failed to free seat'), 'danger');
+        btn.disabled = false;
+      }
+    } catch (err) {
+      showToast('❌ Error: ' + err.message, 'danger');
+      btn.disabled = false;
+    }
+  });
 
   const toggleBtn = document.getElementById('detail-toggle-btn');
   toggleBtn?.addEventListener('click', () => {

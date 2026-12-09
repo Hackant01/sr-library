@@ -1,6 +1,8 @@
 const jwt = require('jsonwebtoken');
 const Admin = require('../models/Admin');
 const Student = require('../models/Student');
+const Payment = require('../models/Payment');
+const Seat = require('../models/Seat');
 
 /**
  * Middleware to protect admin routes using JWT stored in cookie
@@ -30,7 +32,14 @@ const adminAuth = async (req, res, next) => {
     req.path.includes('/settings/profile') ||
     req.path.includes('/settings/password') ||
     req.path.includes('/settings/admins') ||
+    req.path.includes('/settings/shift-slots') ||
     req.path.includes('/students/import') ||
+    req.path.includes('/seats/add') ||
+    req.path.includes('/seats/bulk-add') ||
+    req.path.includes('/seats/suggest') ||
+    req.path.includes('/seats/assign-bulk') ||
+    req.path.includes('/payments/inactive-pending-audit') ||
+    req.path.includes('/payments/void-inactive-pending') ||
     Boolean(req.headers.accept && req.headers.accept.includes('application/json')) ||
     Boolean(req.headers['content-type'] && req.headers['content-type'].includes('application/json'));
 
@@ -68,13 +77,19 @@ const adminAuth = async (req, res, next) => {
     res.locals.isSuperAdmin = admin.role === 'superadmin';
     if (req.method === 'GET' && !isApiRequest) {
       try {
-        res.locals.pendingCount = await Student.countDocuments({
-          paymentMethod: 'cash',
-          paymentStatus: 'pending',
-          isDeleted: { $ne: true },
+        const [existingIds, totalSeatsCount] = await Promise.all([
+          Student.find({ isDeleted: { $ne: true } }).distinct('_id'),
+          Seat.countDocuments(),
+        ]);
+        res.locals.pendingCount = await Payment.countDocuments({
+          status: { $in: ['pending', 'due'] },
+          isVoided: { $ne: true },
+          student: { $in: existingIds },
         });
+        res.locals.totalSeatsCount = totalSeatsCount;
       } catch (_) {
         res.locals.pendingCount = 0;
+        res.locals.totalSeatsCount = 0;
       }
     }
     next();

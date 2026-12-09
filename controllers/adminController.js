@@ -26,6 +26,15 @@ const crypto = require('crypto');
 const { runPlanExpiryReminders, previewPlanExpiryReminders } = require('../services/reminderService');
 const { processAdminProfilePhoto } = require('../utils/imageProcessor');
 const { encryptIdProof, decryptIdProof, maskIdProof, extractIdLast4 } = require('../utils/idCrypto');
+const {
+  naturalSeatSort,
+  normalizeSeatsAndSync,
+  getWaitingStudentsData,
+  getConsistentDashboardStats,
+  assignSeatToStudentCore,
+  suggestSeatsPreview,
+  canShareSeat,
+} = require('../services/seatService');
 
 // ─── Admin Login ────────────────────────────────────────────────────────────
 const getLogin = (req, res) => {
@@ -110,112 +119,50 @@ const postLogout = (req, res) => {
 // ─── Dashboard ───────────────────────────────────────────────────────────────
 const getDashboard = async (req, res) => {
   try {
-    const existingStudentIds = await Student.find({ isDeleted: { $ne: true } }).distinct('_id');
+    const stats = await getConsistentDashboardStats();
 
     const [
-      totalStudents,
-      activeStudents,
-      pendingCashPayments,
-      pendingApprovals,
-      pendingCashStudents,
+      pendingDuePayments,
       recentStudents,
-      paymentAggregation,
-      pendingDuesAgg,
-      seats,
-      activeBookings,
       recentBookings,
     ] = await Promise.all([
-      Student.countDocuments({ isDeleted: { $ne: true } }),
-      Student.countDocuments({ isDeleted: { $ne: true }, accountStatus: 'active' }),
-      Student.countDocuments({ isDeleted: { $ne: true }, paymentMethod: 'cash', paymentStatus: 'pending' }),
-      Student.countDocuments({ isDeleted: { $ne: true }, approvalStatus: 'pending' }),
-      Student.find({ isDeleted: { $ne: true }, paymentMethod: 'cash', paymentStatus: 'pending' })
+      Payment.find({
+        status: { $in: ['pending', 'due'] },
+        isVoided: { $ne: true },
+        student: { $in: stats.existingStudentIds },
+      })
+        .populate('student', 'fullName email mobile studentId createdAt joiningDate paymentMethod paymentStatus approvalStatus accountStatus balanceDue')
         .sort({ createdAt: -1 })
         .limit(10)
-        .select('fullName email mobile studentId createdAt joiningDate paymentMethod paymentStatus approvalStatus accountStatus'),
+        .lean(),
       Student.find({ isDeleted: { $ne: true } })
         .sort({ createdAt: -1 })
         .limit(10)
         .select('fullName email mobile studentId createdAt joiningDate paymentMethod paymentStatus approvalStatus accountStatus'),
-      Payment.aggregate([
-        { $match: { status: 'paid', student: { $in: existingStudentIds } } },
-        {
-          $group: {
-            _id: '$paymentMethod',
-            totalRevenue: { $sum: '$amount' },
-            count: { $sum: 1 },
-          },
-        },
-      ]),
-      Payment.aggregate([
-        { $match: { status: { $in: ['pending', 'due'] }, student: { $in: existingStudentIds } } },
-        {
-          $group: {
-            _id: null,
-            totalAmount: { $sum: '$amount' },
-            count: { $sum: 1 },
-          },
-        },
-      ]),
-      Seat.find().select('seatNumber status currentBooking currentStudent').lean(),
-      Booking.countDocuments({ status: 'active', student: { $in: existingStudentIds } }),
-      Booking.find({ student: { $in: existingStudentIds } })
+      Booking.find({ student: { $in: stats.existingStudentIds } })
         .sort({ createdAt: -1 })
         .limit(8)
         .populate('seat student'),
     ]);
 
-    const existingIdSet = new Set(existingStudentIds.map(String));
-
-    const totalSeats = seats.length;
-    const lockedSeats = seats.filter((s) => s.status === 'locked' || s.status === 'maintenance').length;
-    const occupiedSeats = seats.filter(
-      (s) => s.status === 'occupied' && s.currentStudent && existingIdSet.has(String(s.currentStudent))
-    ).length;
-    const availableSeats = Math.max(0, totalSeats - lockedSeats - occupiedSeats);
-
-    let onlineRevenue = 0;
-    let onlinePayments = 0;
-    let cashRevenue = 0;
-    let cashPayments = 0;
-
-    paymentAggregation.forEach((item) => {
-      if (item._id === 'online') {
-        onlineRevenue = item.totalRevenue || 0;
-        onlinePayments = item.count || 0;
-      } else if (item._id === 'cash') {
-        cashRevenue = item.totalRevenue || 0;
-        cashPayments = item.count || 0;
-      }
-    });
-
-    const totalRevenue = onlineRevenue + cashRevenue;
-    const totalPaidRegistrations = onlinePayments + cashPayments;
-    const pendingDuesAmount = pendingDuesAgg[0]?.totalAmount || 0;
-    const pendingDuesCount = pendingDuesAgg[0]?.count || 0;
+    const pendingCashStudents = pendingDuePayments
+      .filter((p) => p.student)
+      .map((p) => ({
+        _id: p.student._id,
+        paymentRecordId: p._id,
+        fullName: p.student.fullName,
+        email: p.student.email,
+        mobile: p.student.mobile,
+        studentId: p.student.studentId,
+        createdAt: p.createdAt || p.student.createdAt,
+        amount: p.amount || p.student.balanceDue || 0,
+        paymentStatus: p.status,
+      }));
 
     res.render('admin/dashboard', {
       title: 'Dashboard',
       admin: req.admin,
-      stats: {
-        totalStudents,
-        activeStudents,
-        pendingCashPayments,
-        pendingDuesAmount,
-        pendingDuesCount,
-        onlinePayments,
-        cashPayments,
-        onlineRevenue,
-        cashRevenue,
-        totalRevenue,
-        totalPaidCount: totalPaidRegistrations,
-        pendingApprovals,
-        totalSeats,
-        availableSeats,
-        occupiedSeats,
-        maintenanceSeats: lockedSeats,
-        activeBookings,
-      },
+      stats,
       pendingCashStudents,
       recentStudents,
       recentBookings,
@@ -266,7 +213,10 @@ const getStudents = async (req, res) => {
       }
     }
     if (method) query.paymentMethod = method;
-    if (payment) query.paymentStatus = payment;
+    if (payment) {
+      if (payment === 'pending') query.paymentStatus = { $in: ['pending', 'due'] };
+      else query.paymentStatus = payment;
+    }
     if (approval) query.approvalStatus = approval;
 
     let sortObj = { createdAt: -1 };
@@ -276,7 +226,7 @@ const getStudents = async (req, res) => {
     else if (sortBy === '-joiningDate') sortObj = { joiningDate: -1 };
     else if (sortBy === 'joiningDate') sortObj = { joiningDate: 1 };
 
-    const [students, total, plans, seats, activeBookings] = await Promise.all([
+    const [students, total, plans, rawSeats, activeBookings] = await Promise.all([
       Student.find(query)
         .sort(sortObj)
         .skip(skip)
@@ -285,13 +235,19 @@ const getStudents = async (req, res) => {
         .lean(),
       Student.countDocuments(query),
       Plan.find({ isArchived: { $ne: true }, isActive: true }).sort({ durationDays: 1, price: 1 }).lean(),
-      Seat.find().sort({ seatNumber: 1 }).lean(),
+      Seat.find().lean(),
       Booking.find({ status: 'active' }).select('student seat seatNumber').lean(),
     ]);
 
+    const seats = rawSeats.sort(naturalSeatSort);
+    const availableSeatsList = seats.filter((s) => s.status === 'available');
     const seatByStudent = {};
+    const seatIdByStudent = {};
     activeBookings.forEach((b) => {
-      if (b.student) seatByStudent[String(b.student)] = b.seatNumber;
+      if (b.student && b.seatNumber) {
+        seatByStudent[String(b.student)] = b.seatNumber;
+        if (b.seat) seatIdByStudent[String(b.student)] = String(b.seat);
+      }
     });
 
     const totalPages = Math.ceil(total / limit);
@@ -302,6 +258,8 @@ const getStudents = async (req, res) => {
       isSuperAdmin: req.admin?.role === 'superadmin',
       students,
       seatByStudent,
+      seatIdByStudent,
+      availableSeatsList,
       plans,
       seats,
       total,
@@ -334,16 +292,19 @@ const getStudentDetail = async (req, res) => {
     if (student.studentId) emailQuery.push({ studentId: student.studentId });
     if (student.email) emailQuery.push({ recipientEmail: student.email.toLowerCase() });
 
-    const [payments, bookings, emailLogs, plans, seats] = await Promise.all([
-      Payment.find({ student: student._id }).populate('cashVerifiedBy', 'name email').sort({ createdAt: -1 }),
+    const [payments, bookings, emailLogs, plans, rawSeats] = await Promise.all([
+      Payment.find({ student: student._id, isVoided: { $ne: true } }).populate('cashVerifiedBy', 'name email').sort({ createdAt: -1 }),
       Booking.find({ student: student._id }).populate('seat').sort({ createdAt: -1 }),
       EmailLog.find({ $or: emailQuery }).sort({ createdAt: -1 }).lean(),
       Plan.find({ isArchived: { $ne: true }, isActive: true }).sort({ durationDays: 1, price: 1 }).lean(),
-      Seat.find().sort({ seatNumber: 1 }).lean(),
+      Seat.find().lean(),
     ]);
 
+    const seats = rawSeats.sort(naturalSeatSort);
+    const availableSeatsList = seats.filter((s) => s.status === 'available');
     const payment = payments[0] || null;
     const activeBooking = bookings.find((b) => b.status === 'active') || null;
+    const isUnreserved = /unreserved/i.test(`${activeBooking?.slot || student.membershipSlot || ''} ${activeBooking?.plan || student.subscriptionPlan || ''}`);
     const isSuperAdmin = req.admin?.role === 'superadmin';
     const maskedIdProof = maskIdProof(student.idProofNumber, student.idProofLast4);
     const fullIdProof = isSuperAdmin ? decryptIdProof(student.idProofNumber) : '';
@@ -359,9 +320,11 @@ const getStudentDetail = async (req, res) => {
       payments,
       bookings,
       activeBooking,
+      isUnreserved,
       emailLogs,
       plans,
       seats,
+      availableSeatsList,
       activeTab: req.query.tab || 'overview',
       libraryName: process.env.LIBRARY_NAME || 'SR Library',
     });
@@ -423,11 +386,17 @@ const markCashPaymentReceived = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Student not found' });
     }
 
-    if (student.paymentMethod !== 'cash') {
+    if (student.paymentMethod !== 'cash' && student.paymentStatus !== 'due') {
       return res.status(400).json({ success: false, message: 'This student is not registered for cash payment' });
     }
 
-    if (student.paymentStatus === 'paid' && student.accountStatus === 'active') {
+    const pendingPayDoc = await Payment.findOne({
+      student: student._id,
+      status: { $in: ['pending', 'due'] },
+      isVoided: { $ne: true },
+    }).sort({ createdAt: -1 });
+
+    if (student.paymentStatus === 'paid' && student.accountStatus === 'active' && !pendingPayDoc) {
       return res.status(400).json({ success: false, message: 'Cash payment has already been verified for this student' });
     }
 
@@ -436,17 +405,22 @@ const markCashPaymentReceived = async (req, res) => {
       student.studentId = await generateStudentId();
     }
 
+    const verifiedAmount = pendingPayDoc && Number(pendingPayDoc.amount) > 0 ? Number(pendingPayDoc.amount) : 150;
+
+    student.paymentMethod = student.paymentMethod || 'cash';
     student.paymentStatus = 'paid';
     student.approvalStatus = 'approved';
     student.accountStatus = 'active';
+    student.balanceDue = 0;
+    student.amountPaid = Math.max(Number(student.amountPaid || 0), verifiedAmount);
     await student.save({ validateModifiedOnly: true });
 
     // Find or create Payment record
-    let payment = await Payment.findOne({ student: student._id });
+    let payment = pendingPayDoc || await Payment.findOne({ student: student._id, isVoided: { $ne: true } });
     if (!payment) {
       payment = new Payment({
         student: student._id,
-        amount: 150,
+        amount: verifiedAmount,
         currency: 'INR',
         paymentMethod: 'cash',
       });
@@ -454,11 +428,11 @@ const markCashPaymentReceived = async (req, res) => {
 
     payment.paymentMethod = 'cash';
     payment.status = 'paid';
-    payment.amount = 150;
+    payment.amount = verifiedAmount;
     payment.paymentDate = new Date();
     payment.cashPaymentDate = new Date();
     payment.cashVerifiedBy = req.admin._id;
-    payment.cashVerificationNote = req.body?.note || '₹150 cash payment received and verified at library counter';
+    payment.cashVerificationNote = req.body?.note || `₹${verifiedAmount} cash payment received and verified at library counter`;
     await payment.save();
 
     student.paymentId = payment._id;
@@ -628,24 +602,11 @@ const deactivateStudent = async (req, res) => {
 
 // ─── Free Seat & Cancel Active Bookings Helper ───────────────────────────────
 const releaseStudentSeatsAndBookings = async (studentId, cancelNote = 'Student removed/archived by admin') => {
-  const activeBookings = await Booking.find({ student: studentId, status: 'active' });
-  for (const b of activeBookings) {
-    if (b.seat) {
-      await Seat.findByIdAndUpdate(b.seat, {
-        status: 'available',
-        currentBooking: null,
-        currentStudent: null,
-      });
-    }
-  }
-  await Seat.updateMany(
-    { currentStudent: studentId },
-    { status: 'available', currentBooking: null, currentStudent: null }
-  );
   await Booking.updateMany(
     { student: studentId, status: 'active' },
     { status: 'cancelled', notes: cancelNote }
   );
+  await normalizeSeatsAndSync();
 };
 
 // ─── Delete / Archive Student ────────────────────────────────────────────────
@@ -842,16 +803,19 @@ const getPayments = async (req, res) => {
     const method = req.query.method || '';
     const status = req.query.status || '';
 
-    const query = {};
-    if (method) query.paymentMethod = method;
-    if (status) query.status = status;
+    const dashStats = await getConsistentDashboardStats();
 
-    const [
-      payments,
-      total,
-      paymentAggregation,
-      pendingCashPayments,
-    ] = await Promise.all([
+    const query = {
+      isVoided: { $ne: true },
+      student: { $in: dashStats.existingStudentIds },
+    };
+    if (method) query.paymentMethod = method;
+    if (status) {
+      if (status === 'pending') query.status = { $in: ['pending', 'due'] };
+      else query.status = status;
+    }
+
+    const [payments, total] = await Promise.all([
       Payment.find(query)
         .populate('student', 'fullName email mobile studentId')
         .populate('cashVerifiedBy', 'name email')
@@ -859,36 +823,8 @@ const getPayments = async (req, res) => {
         .skip(skip)
         .limit(limit),
       Payment.countDocuments(query),
-      Payment.aggregate([
-        { $match: { status: 'paid' } },
-        {
-          $group: {
-            _id: '$paymentMethod',
-            totalRevenue: { $sum: '$amount' },
-            count: { $sum: 1 },
-          },
-        },
-      ]),
-      Student.countDocuments({ paymentMethod: 'cash', paymentStatus: 'pending' }),
     ]);
 
-    let onlineRevenue = 0;
-    let onlineCount = 0;
-    let cashRevenue = 0;
-    let cashCount = 0;
-
-    paymentAggregation.forEach((item) => {
-      if (item._id === 'online') {
-        onlineRevenue = item.totalRevenue || 0;
-        onlineCount = item.count || 0;
-      } else if (item._id === 'cash') {
-        cashRevenue = item.totalRevenue || 0;
-        cashCount = item.count || 0;
-      }
-    });
-
-    const totalRevenue = onlineRevenue + cashRevenue;
-    const totalPaidCount = onlineCount + cashCount;
     const totalPages = Math.ceil(total / limit);
 
     res.render('admin/payments', {
@@ -902,13 +838,14 @@ const getPayments = async (req, res) => {
       method,
       status,
       stats: {
-        totalRevenue,
-        onlineRevenue,
-        cashRevenue,
-        pendingCashPayments,
-        totalPaidCount,
-        onlineCount,
-        cashCount,
+        totalRevenue: dashStats.totalRevenue,
+        onlineRevenue: dashStats.onlineRevenue,
+        cashRevenue: dashStats.cashRevenue,
+        pendingCashPayments: dashStats.pendingDuesCount,
+        pendingDuesAmount: dashStats.pendingDuesAmount,
+        totalPaidCount: dashStats.totalPaidCount,
+        onlineCount: dashStats.onlinePayments,
+        cashCount: dashStats.cashPayments,
       },
       libraryName: process.env.LIBRARY_NAME || 'SR Library',
     });
@@ -1150,17 +1087,12 @@ const updateStudent = async (req, res) => {
       const currentActiveBooking = await Booking.findOne({ student: student._id, status: 'active' });
 
       if (!seatVal || seatVal === 'none') {
-        if (currentActiveBooking) {
-          currentActiveBooking.status = 'cancelled';
+        if (currentActiveBooking && currentActiveBooking.seat) {
+          currentActiveBooking.seat = null;
+          currentActiveBooking.seatNumber = '';
           currentActiveBooking.notes = 'Seat unassigned during student edit';
           await currentActiveBooking.save();
-          if (currentActiveBooking.seat) {
-            await Seat.findByIdAndUpdate(currentActiveBooking.seat, {
-              status: 'available',
-              currentBooking: null,
-              currentStudent: null,
-            });
-          }
+          await normalizeSeatsAndSync();
           changedLabels.push('seat unassigned');
         }
       } else {
@@ -1176,57 +1108,23 @@ const updateStudent = async (req, res) => {
           currentActiveBooking && String(currentActiveBooking.seat) === String(targetSeat._id);
 
         if (!alreadyOnThisSeat) {
-          // Atomically claim target seat ONLY if available (prevents double booking)
-          const claimedSeat = await Seat.findOneAndUpdate(
-            { _id: targetSeat._id, status: 'available' },
-            { status: 'occupied', currentStudent: updatedStudent._id },
-            { new: true }
-          );
-          if (!claimedSeat) {
-            return res.status(409).json({
+          const assignRes = await assignSeatToStudentCore({
+            seatId: targetSeat._id,
+            studentId: updatedStudent._id,
+            planId: matchedPlan?._id || body.planId || undefined,
+            planName: updatedStudent.subscriptionPlan || undefined,
+            startDate: body.joiningDate || body.planStartDate || undefined,
+            endDate: updatedStudent.planEndDate || undefined,
+            notes: 'Assigned via Student Edit',
+            req,
+          });
+          if (!assignRes.ok) {
+            return res.status(assignRes.status || 409).json({
               success: false,
-              message: `Seat ${targetSeat.seatNumber} is currently ${targetSeat.status} and cannot be assigned.`,
+              message: assignRes.message || `Seat ${targetSeat.seatNumber} could not be assigned.`,
             });
           }
-
-          if (currentActiveBooking) {
-            currentActiveBooking.status = 'completed';
-            await currentActiveBooking.save();
-            if (currentActiveBooking.seat) {
-              await Seat.findByIdAndUpdate(currentActiveBooking.seat, {
-                status: 'available',
-                currentBooking: null,
-                currentStudent: null,
-              });
-            }
-          }
-
-          const bookingCode = 'BK' + Date.now().toString().slice(-6) + Math.random().toString(36).substring(2, 5).toUpperCase();
-          const startDate = updatedStudent.planStartDate || updatedStudent.joiningDate || new Date();
-          const endDate = updatedStudent.planEndDate || new Date(new Date(startDate).getTime() + 30 * 24 * 60 * 60 * 1000);
-          const newBooking = await Booking.create({
-            bookingId: bookingCode,
-            student: updatedStudent._id,
-            studentName: updatedStudent.fullName,
-            studentMobile: updatedStudent.mobile,
-            studentEmail: updatedStudent.email,
-            seat: claimedSeat._id,
-            seatNumber: claimedSeat.seatNumber,
-            bookingDate: new Date(),
-            startDate,
-            endDate,
-            slot: updatedStudent.membershipSlot || 'Full Day (6:00 AM - 11:00 PM)',
-            planId: matchedPlan?._id || updatedStudent.planId || null,
-            plan: updatedStudent.subscriptionPlan || '1 Month Plan',
-            duration: matchedPlan?.durationLabel || '1 Month',
-            amount: matchedPlan?.price || 1000,
-            status: 'active',
-            notes: 'Assigned via Student Edit',
-          });
-
-          claimedSeat.currentBooking = newBooking._id;
-          await claimedSeat.save();
-          changedLabels.push(`seat ${claimedSeat.seatNumber}`);
+          changedLabels.push(`seat ${assignRes.seatNumber || targetSeat.seatNumber}`);
         }
       }
     }
@@ -1366,63 +1264,108 @@ const retryEmail = async (req, res) => {
   }
 };
 
-// ─── Seat Management ─────────────────────────────────────────────────────────
-const normalizeSeatsAndSync = async () => {
-  // Fix any invalid legacy 'booked' status seats with no active booking
-  await Seat.updateMany(
-    { status: 'booked', currentBooking: null },
-    { $set: { status: 'available', currentStudent: null } }
-  );
-  // If any seat had 'booked' with an active booking, normalize status to 'occupied'
-  await Seat.updateMany(
-    { status: 'booked', currentBooking: { $ne: null } },
-    { $set: { status: 'occupied' } }
-  );
+// ─── Seat Management (Shared Live State Helper) ─────────────────────────────
+const buildSeatsLivePayload = async () => {
+  await normalizeSeatsAndSync();
+
+  const [rawSeats, activeSeatBookings, waitingData, plans, settings, dashStats] = await Promise.all([
+    Seat.find()
+      .populate({
+        path: 'currentBooking',
+        select: 'bookingId studentName studentMobile studentEmail bookingDate startDate endDate slot shiftStart shiftEnd plan paymentStatus status',
+      })
+      .populate('currentStudent', 'fullName studentId mobile email subscriptionPlan membershipSlot paymentStatus accountStatus')
+      .lean(),
+    Booking.find({ status: 'active', seat: { $ne: null } })
+      .populate('student', 'fullName studentId mobile email subscriptionPlan membershipSlot paymentStatus balanceDue accountStatus isDeleted')
+      .lean(),
+    getWaitingStudentsData(),
+    Plan.find({ isArchived: { $ne: true }, isActive: true }).sort({ durationDays: 1, price: 1 }).lean(),
+    LibrarySettings.getSettings(),
+    getConsistentDashboardStats(),
+  ]);
+
+  const bookingsBySeat = {};
+  for (const b of activeSeatBookings) {
+    if (!b.seat) continue;
+    const key = String(b.seat);
+    if (!bookingsBySeat[key]) bookingsBySeat[key] = [];
+    bookingsBySeat[key].push({
+      _id: b._id,
+      bookingId: b.bookingId,
+      studentObjId: b.student?._id || b.student,
+      studentName: b.student?.fullName || b.studentName,
+      studentId: b.student?.studentId || '',
+      studentMobile: b.student?.mobile || b.studentMobile,
+      plan: b.plan || b.student?.subscriptionPlan || '1 Month Plan',
+      slot: b.slot || b.student?.membershipSlot || 'Full Day Reserved',
+      shiftStart: b.shiftStart || '',
+      shiftEnd: b.shiftEnd || '',
+      startDate: b.startDate || b.bookingDate,
+      endDate: b.endDate,
+      paymentStatus: b.student?.paymentStatus || b.paymentStatus || 'paid',
+    });
+  }
+
+  const seats = rawSeats.sort(naturalSeatSort).map((s) => {
+    const occList = bookingsBySeat[String(s._id)] || [];
+    return { ...s, occupants: occList };
+  });
+
+  const existingNums = seats
+    .map((s) => parseInt(s.seatNumber, 10))
+    .filter((n) => !Number.isNaN(n) && n > 0);
+  let nextSeat = 1;
+  const numSet = new Set(existingNums);
+  while (numSet.has(nextSeat)) nextSeat += 1;
+
+  const baseBlocks = [
+    'Block 1 (Front Hall)',
+    'Block 2 (Mid Hall)',
+    'Block 3 (Opposite Door)',
+    'Block 4 (Back Hall)',
+    'Left Wall',
+    'Extra Seats',
+  ];
+  const dynamicBlocks = [...new Set([...baseBlocks, ...seats.map((s) => s.section).filter(Boolean)])];
+
+  const availableSeatsList = seats.filter((s) => s.status === 'available');
+  const waitingStudents = waitingData.allWaiting;
+
+  return {
+    seats,
+    availableSeatsList,
+    studentsWithoutSeat: waitingData.waitingNeedsSeat,
+    allWaitingStudents: waitingStudents,
+    unreservedCount: waitingData.unreservedCount,
+    plans,
+    shiftSlots: settings?.shiftSlots || {},
+    distinctBlocks: dynamicBlocks,
+    nextSuggestedSeatNumber: String(nextSeat),
+    stats: {
+      totalSeats: dashStats.totalSeats,
+      availableSeats: dashStats.availableSeats,
+      occupiedSeats: dashStats.occupiedSeats,
+      maintenanceSeats: dashStats.maintenanceSeats,
+      seatWaitingCount: dashStats.seatWaitingCount,
+      unreservedActiveCount: dashStats.unreservedActiveCount,
+      activeBookings: dashStats.activeBookings,
+      totalStudents: dashStats.totalStudents,
+      activeStudents: dashStats.activeStudents,
+    },
+  };
 };
 
 const getSeats = async (req, res) => {
   try {
-    await normalizeSeatsAndSync();
-
-    const [rawSeats, activeBookings, allStudents, plans] = await Promise.all([
-      Seat.find()
-        .populate({
-          path: 'currentBooking',
-          select: 'bookingId studentName studentMobile studentEmail bookingDate startDate endDate slot plan paymentStatus status',
-        })
-        .populate('currentStudent', 'fullName studentId mobile email subscriptionPlan paymentStatus accountStatus')
-        .lean(),
-      Booking.find({ status: 'active' }).select('student seat seatNumber').lean(),
-      Student.find({ isDeleted: { $ne: true }, accountStatus: { $in: ['active', 'pending'] } })
-        .select('fullName studentId mobile email subscriptionPlan paymentStatus accountStatus')
-        .sort({ fullName: 1 })
-        .lean(),
-      Plan.find({ isArchived: { $ne: true }, isActive: true }).sort({ durationDays: 1, price: 1 }).lean(),
-    ]);
-
-    const seats = rawSeats.sort((a, b) => Number(a.seatNumber) - Number(b.seatNumber));
-    const totalSeats = seats.length;
-    const availableSeats = seats.filter((s) => s.status === 'available').length;
-    const occupiedSeats = seats.filter((s) => s.status === 'occupied').length;
-    const lockedSeats = seats.filter((s) => s.status === 'locked' || s.status === 'maintenance').length;
-
-    const seatedStudentIds = new Set(activeBookings.map((b) => String(b.student)));
-    const studentsWithoutSeat = allStudents.filter((st) => !seatedStudentIds.has(String(st._id)));
-    const availableSeatsList = seats.filter((s) => s.status === 'available');
-
+    const payload = await buildSeatsLivePayload();
     res.render('admin/seats', {
       title: 'Seats',
       admin: req.admin,
-      seats,
-      studentsWithoutSeat,
-      availableSeatsList,
-      plans,
-      stats: {
-        totalSeats,
-        availableSeats,
-        occupiedSeats,
-        maintenanceSeats: lockedSeats,
-      },
+      isSuperAdmin: req.admin?.role === 'superadmin',
+      ...payload,
+      highlightSeat: String(req.query.seat || '').trim().toUpperCase(),
+      initialStatusFilter: String(req.query.status || '').trim().toLowerCase(),
       libraryName: process.env.LIBRARY_NAME || 'SR Library',
     });
   } catch (err) {
@@ -1431,7 +1374,7 @@ const getSeats = async (req, res) => {
   }
 };
 
-// ─── Update Seat Status, Assign, Change Seat, Lock/Unlock, Extend ───────────
+// ─── Update Seat Status, Assign, Change Seat, Lock/Unlock, Extend, Edit, Delete
 const updateSeatStatus = async (req, res) => {
   try {
     const body = req.body || {};
@@ -1439,137 +1382,74 @@ const updateSeatStatus = async (req, res) => {
     const seat = await Seat.findById(req.params.id);
     if (!seat) return res.status(404).json({ success: false, message: 'Seat not found' });
 
-    // 1. ASSIGN STUDENT TO AVAILABLE SEAT (Double-booking protected)
+    // 1. ASSIGN STUDENT (Preserves existing active booking; no payment created if none exists)
     if (action === 'assign') {
       const targetStudentId = body.studentId || body.reassignStudentId;
       if (!targetStudentId) {
         return res.status(400).json({ success: false, message: 'Please select a student to assign.' });
       }
-      const student = /^[0-9a-fA-F]{24}$/.test(String(targetStudentId))
-        ? await Student.findById(targetStudentId)
-        : await Student.findOne({ studentId: String(targetStudentId).toUpperCase().trim() });
-
-      if (!student || student.isDeleted) {
-        return res.status(404).json({ success: false, message: 'Selected student not found.' });
-      }
-
-      const existingStudentBooking = await Booking.findOne({ student: student._id, status: 'active' });
-      if (existingStudentBooking && String(existingStudentBooking.seat) !== String(seat._id)) {
-        return res.status(409).json({
-          success: false,
-          message: `${student.fullName} already holds Seat ${existingStudentBooking.seatNumber}. Free or change that seat first.`,
-        });
-      }
-
-      // Atomic claim: prevents race-condition double booking
-      const claimedSeat = await Seat.findOneAndUpdate(
-        { _id: seat._id, status: 'available' },
-        { status: 'occupied', currentStudent: student._id, lockReason: '' },
-        { new: true }
-      );
-      if (!claimedSeat) {
-        return res.status(409).json({
-          success: false,
-          message: `Seat ${seat.seatNumber} is no longer available (current status: ${seat.status}).`,
-        });
-      }
-
-      let planDoc = null;
-      if (body.planId) planDoc = await Plan.findById(body.planId).catch(() => null);
-      if (!planDoc && body.planName) planDoc = await Plan.findOne({ name: String(body.planName).trim() }).catch(() => null);
-      if (!planDoc && student.subscriptionPlan) {
-        planDoc = await Plan.findOne({ name: student.subscriptionPlan }).catch(() => null);
-      }
-
-      const startDate = body.startDate ? new Date(body.startDate) : new Date();
-      const durationDays = planDoc?.durationDays || 30;
-      const endDate = body.endDate
-        ? new Date(body.endDate)
-        : new Date(startDate.getTime() + durationDays * 24 * 60 * 60 * 1000);
-
-      const bookingCode = 'BK' + Date.now().toString().slice(-6) + Math.random().toString(36).substring(2, 5).toUpperCase();
-      const booking = await Booking.create({
-        bookingId: bookingCode,
-        student: student._id,
-        studentName: student.fullName,
-        studentMobile: student.mobile,
-        studentEmail: student.email,
-        seat: claimedSeat._id,
-        seatNumber: claimedSeat.seatNumber,
-        bookingDate: new Date(),
-        startDate,
-        endDate,
-        slot: student.membershipSlot || planDoc?.slotLabel || 'Full Day (6:00 AM - 11:00 PM)',
-        planId: planDoc?._id || student.planId || null,
-        plan: planDoc?.name || body.planName || student.subscriptionPlan || '1 Month Plan',
-        duration: planDoc?.durationLabel || `${durationDays} Days`,
-        amount: planDoc?.price || 1000,
-        paymentStatus: ['paid', 'pending', 'included_in_membership'].includes(body.paymentStatus)
-          ? body.paymentStatus
-          : 'included_in_membership',
-        status: 'active',
-        notes: body.notes || 'Assigned from Seat Management',
-      });
-
-      claimedSeat.currentBooking = booking._id;
-      await claimedSeat.save();
-
-      await Student.findByIdAndUpdate(student._id, {
-        $set: {
-          planId: planDoc?._id || student.planId || null,
-          subscriptionPlan: booking.plan,
-          planStartDate: startDate,
-          planEndDate: endDate,
-        },
-      });
-
-      await logActivity({
+      const outcome = await assignSeatToStudentCore({
+        seatId: seat._id,
+        studentId: targetStudentId,
+        planId: body.planId,
+        planName: body.planName,
+        startDate: body.startDate,
+        endDate: body.endDate,
+        paymentStatus: body.paymentStatus,
+        shiftStart: body.shiftStart,
+        shiftEnd: body.shiftEnd,
+        notes: body.notes,
         req,
-        action: 'booking_created',
-        entityType: 'seat',
-        entityId: claimedSeat._id,
-        entityLabel: `Seat ${claimedSeat.seatNumber} → ${student.fullName}`,
-        details: `Assigned Seat ${claimedSeat.seatNumber} to ${student.fullName} (${student.studentId || 'Pending ID'}), plan: ${booking.plan}`,
       });
-
+      if (!outcome.ok) {
+        return res.status(outcome.status || 400).json({ success: false, message: outcome.message });
+      }
+      const liveState = await buildSeatsLivePayload();
       return res.json({
         success: true,
-        message: `Seat ${claimedSeat.seatNumber} assigned to ${student.fullName} (${booking.plan}).`,
-        seatNumber: claimedSeat.seatNumber,
+        message: outcome.message,
+        seatNumber: outcome.seatNumber,
         status: 'occupied',
+        liveState,
       });
     }
 
-    // 2. CHANGE SEAT (Move current active booking to another available seat)
+    // 2. CHANGE SEAT (Move specific or current active booking to another eligible seat)
     if (action === 'change_seat') {
       const targetSeatId = body.targetSeatId;
       if (!targetSeatId) {
-        return res.status(400).json({ success: false, message: 'Select a target available seat.' });
+        return res.status(400).json({ success: false, message: 'Select a target seat.' });
       }
       if (String(targetSeatId) === String(seat._id)) {
         return res.status(400).json({ success: false, message: 'Student is already on this seat.' });
       }
 
-      const targetSeat = await Seat.findOneAndUpdate(
-        { _id: targetSeatId, status: 'available' },
-        { status: 'occupied', currentStudent: seat.currentStudent, currentBooking: seat.currentBooking, lockReason: '' },
-        { new: true }
-      );
-      if (!targetSeat) {
-        return res.status(409).json({ success: false, message: 'Selected target seat is no longer available.' });
+      const bookingToMove = body.bookingId
+        ? await Booking.findOne({ _id: body.bookingId, seat: seat._id, status: 'active' })
+        : await Booking.findOne({ seat: seat._id, status: 'active' });
+      if (!bookingToMove) {
+        return res.status(404).json({ success: false, message: 'Active booking on this seat not found.' });
       }
 
-      if (seat.currentBooking) {
-        await Booking.findByIdAndUpdate(seat.currentBooking, {
-          $set: { seat: targetSeat._id, seatNumber: targetSeat.seatNumber },
-        });
+      const [targetSeat, settings, bookingsOnTarget] = await Promise.all([
+        Seat.findById(targetSeatId),
+        LibrarySettings.getSettings(),
+        Booking.find({ seat: targetSeatId, status: 'active' }).lean(),
+      ]);
+      if (!targetSeat || ['locked', 'maintenance', 'disabled'].includes(targetSeat.status)) {
+        return res.status(409).json({ success: false, message: 'Target seat is unavailable or locked.' });
+      }
+      const shareCheck = canShareSeat(bookingsOnTarget, bookingToMove.slot, settings?.shiftSlots || {}, bookingToMove.shiftStart, bookingToMove.shiftEnd);
+      if (!shareCheck.allowed) {
+        return res.status(409).json({ success: false, message: shareCheck.reason || 'Selected target seat is already occupied.' });
       }
 
       const oldSeatNum = seat.seatNumber;
-      seat.status = 'available';
-      seat.currentBooking = null;
-      seat.currentStudent = null;
-      await seat.save();
+      bookingToMove.seat = targetSeat._id;
+      bookingToMove.seatNumber = targetSeat.seatNumber;
+      await bookingToMove.save();
+
+      await normalizeSeatsAndSync();
 
       await logActivity({
         req,
@@ -1577,21 +1457,23 @@ const updateSeatStatus = async (req, res) => {
         entityType: 'seat',
         entityId: targetSeat._id,
         entityLabel: `Seat ${oldSeatNum} → Seat ${targetSeat.seatNumber}`,
-        details: `Moved active booking from Seat ${oldSeatNum} to Seat ${targetSeat.seatNumber}`,
+        details: `Moved ${bookingToMove.studentName} from Seat ${oldSeatNum} to Seat ${targetSeat.seatNumber}`,
       });
 
+      const liveState = await buildSeatsLivePayload();
       return res.json({
         success: true,
-        message: `Moved occupant from Seat ${oldSeatNum} to Seat ${targetSeat.seatNumber}.`,
+        message: `Moved ${bookingToMove.studentName} from Seat ${oldSeatNum} to Seat ${targetSeat.seatNumber}.`,
+        liveState,
       });
     }
 
     // 3. EXTEND / RENEW CURRENT OCCUPANCY
     if (action === 'extend') {
-      if (!seat.currentBooking) {
-        return res.status(400).json({ success: false, message: 'No active booking found on this seat.' });
-      }
-      const booking = await Booking.findById(seat.currentBooking);
+      const targetBkId = body.bookingId || seat.currentBooking;
+      const booking = targetBkId
+        ? await Booking.findById(targetBkId)
+        : await Booking.findOne({ seat: seat._id, status: 'active' });
       if (!booking) {
         return res.status(404).json({ success: false, message: 'Active booking record not found.' });
       }
@@ -1615,21 +1497,34 @@ const updateSeatStatus = async (req, res) => {
         details: `Extended seat validity by ${extraDays} days until ${newEndDate.toISOString().slice(0, 10)}`,
       });
 
+      const liveState = await buildSeatsLivePayload();
       return res.json({
         success: true,
         message: `Seat ${seat.seatNumber} booking extended by ${extraDays} days.`,
+        liveState,
       });
     }
 
-    // 4. FREE SEAT (Complete active booking & mark seat available)
-    if (action === 'free' || body.status === 'available' || action === 'unlock') {
-      const wasLocked = seat.status === 'locked' || seat.status === 'maintenance';
-      if (seat.currentBooking) {
-        await Booking.findByIdAndUpdate(seat.currentBooking, { status: 'completed' });
+    // 4. FREE / UNLOCK / ENABLE SEAT
+    if (action === 'free' || body.status === 'available' || action === 'unlock' || action === 'enable') {
+      const wasLocked = ['locked', 'maintenance', 'disabled'].includes(seat.status);
+      if (action === 'free') {
+        if (body.bookingId) {
+          await Booking.findOneAndUpdate({ _id: body.bookingId, seat: seat._id, status: 'active' }, { status: 'completed' });
+        } else {
+          await Booking.updateMany({ seat: seat._id, status: 'active' }, { status: 'completed' });
+        }
       }
-      seat.status = 'available';
-      seat.currentBooking = null;
-      seat.currentStudent = null;
+      const remainingOnSeat = await Booking.find({ seat: seat._id, status: 'active' }).lean();
+      if (remainingOnSeat.length > 0) {
+        seat.status = 'occupied';
+        seat.currentBooking = remainingOnSeat[0]._id;
+        seat.currentStudent = remainingOnSeat[0].student;
+      } else {
+        seat.status = 'available';
+        seat.currentBooking = null;
+        seat.currentStudent = null;
+      }
       seat.lockReason = '';
       await seat.save();
 
@@ -1639,30 +1534,37 @@ const updateSeatStatus = async (req, res) => {
         entityType: 'seat',
         entityId: seat._id,
         entityLabel: `Seat ${seat.seatNumber}`,
-        details: wasLocked ? `Unlocked Seat ${seat.seatNumber}` : `Freed Seat ${seat.seatNumber} and completed active booking`,
+        details: wasLocked
+          ? `Enabled/Unlocked Seat ${seat.seatNumber}`
+          : `Freed occupant from Seat ${seat.seatNumber}`,
       });
 
+      const liveState = await buildSeatsLivePayload();
       return res.json({
         success: true,
         message: wasLocked
-          ? `Seat ${seat.seatNumber} unlocked and marked Available.`
-          : `Seat ${seat.seatNumber} freed and marked Available.`,
+          ? `Seat ${seat.seatNumber} is now Available.`
+          : `Seat ${seat.seatNumber} updated (${seat.status}).`,
         seatNumber: seat.seatNumber,
         status: seat.status,
+        liveState,
       });
     }
 
-    // 5. LOCK SEAT / UPDATE LOCK REASON
-    if (action === 'lock' || body.status === 'locked' || body.status === 'maintenance') {
-      if (seat.status === 'occupied' && seat.currentBooking) {
+    // 5. LOCK / DISABLE SEAT
+    if (action === 'lock' || action === 'disable' || body.status === 'locked' || body.status === 'maintenance' || body.status === 'disabled') {
+      const activeCount = await Booking.countDocuments({ seat: seat._id, status: 'active' });
+      if (activeCount > 0) {
         return res.status(409).json({
           success: false,
-          message: `Seat ${seat.seatNumber} is currently occupied. Free the seat before locking it.`,
+          message: `Seat ${seat.seatNumber} currently has ${activeCount} active occupant(s). Free the seat first.`,
         });
       }
-      const nextStatus = body.status === 'maintenance' ? 'maintenance' : 'locked';
+      const nextStatus = (action === 'disable' || body.status === 'disabled')
+        ? 'disabled'
+        : (body.status === 'maintenance' ? 'maintenance' : 'locked');
       seat.status = nextStatus;
-      seat.lockReason = String(body.lockReason || body.notes || '').trim() || 'Locked by admin';
+      seat.lockReason = String(body.lockReason || body.notes || '').trim() || (nextStatus === 'disabled' ? 'Disabled by admin' : 'Locked by admin');
       seat.currentBooking = null;
       seat.currentStudent = null;
       await seat.save();
@@ -1676,11 +1578,80 @@ const updateSeatStatus = async (req, res) => {
         details: `Seat ${seat.seatNumber} ${nextStatus}: ${seat.lockReason}`,
       });
 
+      const liveState = await buildSeatsLivePayload();
       return res.json({
         success: true,
-        message: `Seat ${seat.seatNumber} locked (${seat.lockReason}).`,
+        message: `Seat ${seat.seatNumber} marked ${nextStatus} (${seat.lockReason}).`,
         seatNumber: seat.seatNumber,
         status: seat.status,
+        liveState,
+      });
+    }
+
+    // 6. EDIT SEAT METADATA (Rename, Move Block, Label)
+    if (action === 'edit') {
+      const newNum = String(body.seatNumber || seat.seatNumber).trim().toUpperCase();
+      const newSection = String(body.section || seat.section).trim() || 'Extra Seats';
+      const newLabel = body.label !== undefined ? String(body.label).trim() : (seat.label || '');
+      if (!newNum) {
+        return res.status(400).json({ success: false, message: 'Seat number is required.' });
+      }
+      if (newNum !== seat.seatNumber) {
+        const dup = await Seat.findOne({ seatNumber: newNum, _id: { $ne: seat._id } });
+        if (dup) {
+          return res.status(409).json({ success: false, message: `Seat ${newNum} already exists.` });
+        }
+        await Booking.updateMany({ seat: seat._id }, { $set: { seatNumber: newNum } });
+      }
+      const oldNum = seat.seatNumber;
+      seat.seatNumber = newNum;
+      seat.section = newSection;
+      seat.label = newLabel;
+      await seat.save();
+
+      await logActivity({
+        req,
+        action: 'seat_updated',
+        entityType: 'seat',
+        entityId: seat._id,
+        entityLabel: `Seat ${oldNum} → ${newNum}`,
+        details: `Updated seat metadata (Number: ${newNum}, Block: ${newSection}${newLabel ? ', Label: ' + newLabel : ''})`,
+      });
+
+      const liveState = await buildSeatsLivePayload();
+      return res.json({
+        success: true,
+        message: `Seat ${newNum} updated (${newSection}).`,
+        liveState,
+      });
+    }
+
+    // 7. DELETE SEAT (Allowed ONLY when seat has NO active booking and NO booking history)
+    if (action === 'delete') {
+      const historyCount = await Booking.countDocuments({ seat: seat._id });
+      if (historyCount > 0 || seat.status === 'occupied') {
+        return res.status(400).json({
+          success: false,
+          message: `Seat ${seat.seatNumber} has booking history (${historyCount} record(s)) and cannot be deleted. Disable it instead.`,
+        });
+      }
+      const deletedNum = seat.seatNumber;
+      await Seat.findByIdAndDelete(seat._id);
+
+      await logActivity({
+        req,
+        action: 'seat_deleted',
+        entityType: 'seat',
+        entityId: seat._id,
+        entityLabel: `Seat ${deletedNum}`,
+        details: `Deleted empty Seat ${deletedNum} (zero booking history)`,
+      });
+
+      const liveState = await buildSeatsLivePayload();
+      return res.json({
+        success: true,
+        message: `Seat ${deletedNum} permanently deleted.`,
+        liveState,
       });
     }
 
@@ -1688,6 +1659,162 @@ const updateSeatStatus = async (req, res) => {
   } catch (err) {
     console.error('Update seat status error:', err);
     res.status(500).json({ success: false, message: 'Failed to update seat: ' + err.message });
+  }
+};
+
+const addSeatAdmin = async (req, res) => {
+  try {
+    const seatNumber = String(req.body?.seatNumber || '').trim().toUpperCase();
+    const section = String(req.body?.section || 'Extra Seats').trim() || 'Extra Seats';
+    const label = String(req.body?.label || '').trim();
+    const status = req.body?.status === 'locked' ? 'locked' : 'available';
+
+    if (!seatNumber || seatNumber.length > 16) {
+      return res.status(400).json({ success: false, message: 'Please provide a valid seat number (1-16 characters).' });
+    }
+    const existing = await Seat.findOne({ seatNumber });
+    if (existing) {
+      return res.status(409).json({ success: false, message: `Seat ${seatNumber} already exists.` });
+    }
+
+    const created = await Seat.create({
+      seatNumber,
+      section,
+      label,
+      status,
+      lockReason: status === 'locked' ? 'Locked on creation' : '',
+    });
+
+    await logActivity({
+      req,
+      action: 'seat_created',
+      entityType: 'seat',
+      entityId: created._id,
+      entityLabel: `Seat ${seatNumber}`,
+      details: `Added Seat ${seatNumber} in ${section}${label ? ' (' + label + ')' : ''}`,
+    });
+
+    const liveState = await buildSeatsLivePayload();
+    res.status(201).json({
+      success: true,
+      message: `Seat ${seatNumber} added to ${section}.`,
+      seat: created,
+      liveState,
+    });
+  } catch (err) {
+    console.error('Add seat error:', err);
+    res.status(500).json({ success: false, message: err.message || 'Failed to add seat' });
+  }
+};
+
+const bulkAddSeatsAdmin = async (req, res) => {
+  try {
+    const fromNum = parseInt(req.body?.fromNumber, 10);
+    const toNum = parseInt(req.body?.toNumber, 10);
+    const section = String(req.body?.section || 'Extra Seats').trim() || 'Extra Seats';
+    const labelPrefix = String(req.body?.label || '').trim();
+
+    if (Number.isNaN(fromNum) || Number.isNaN(toNum) || fromNum < 1 || toNum < fromNum) {
+      return res.status(400).json({ success: false, message: 'Enter a valid ascending seat range (From <= To, >= 1).' });
+    }
+    if (toNum - fromNum + 1 > 100) {
+      return res.status(400).json({ success: false, message: 'Cannot add more than 100 seats in one batch.' });
+    }
+
+    const candidates = [];
+    for (let n = fromNum; n <= toNum; n += 1) {
+      candidates.push(String(n));
+    }
+    const existingSet = new Set(
+      (await Seat.find({ seatNumber: { $in: candidates } }, 'seatNumber').lean()).map((s) => s.seatNumber)
+    );
+    const toInsert = candidates
+      .filter((num) => !existingSet.has(num))
+      .map((num) => ({
+        seatNumber: num,
+        section,
+        label: labelPrefix,
+        status: 'available',
+      }));
+
+    if (toInsert.length === 0) {
+      return res.status(409).json({ success: false, message: `All seats in range ${fromNum}–${toNum} already exist.` });
+    }
+
+    await Seat.insertMany(toInsert);
+    await logActivity({
+      req,
+      action: 'seat_bulk_created',
+      entityType: 'seat',
+      entityId: `${fromNum}-${toNum}`,
+      entityLabel: `Seats ${fromNum}–${toNum}`,
+      details: `Added ${toInsert.length} seats in ${section} (skipped ${candidates.length - toInsert.length} existing)`,
+    });
+
+    const liveState = await buildSeatsLivePayload();
+    res.status(201).json({
+      success: true,
+      message: `Added ${toInsert.length} new seat(s) to ${section}${existingSet.size > 0 ? ` (${existingSet.size} existing skipped)` : ''}.`,
+      createdCount: toInsert.length,
+      liveState,
+    });
+  } catch (err) {
+    console.error('Bulk add seats error:', err);
+    res.status(500).json({ success: false, message: err.message || 'Failed to add multiple seats' });
+  }
+};
+
+const suggestSeatsAdmin = async (req, res) => {
+  try {
+    const preview = await suggestSeatsPreview();
+    res.json({ success: true, ...preview });
+  } catch (err) {
+    console.error('Suggest seats preview error:', err);
+    res.status(500).json({ success: false, message: 'Failed to generate seat suggestions.' });
+  }
+};
+
+const bulkAssignSeatsAdmin = async (req, res) => {
+  try {
+    const items = Array.isArray(req.body?.assignments) ? req.body.assignments : [];
+    if (items.length === 0) {
+      return res.status(400).json({ success: false, message: 'No seat assignments selected.' });
+    }
+
+    let assignedCount = 0;
+    const errors = [];
+    for (const item of items) {
+      if (!item?.studentId || !item?.seatId) continue;
+      const r = await assignSeatToStudentCore({
+        seatId: item.seatId,
+        studentId: item.studentId,
+        notes: 'Bulk auto-suggestion allotment',
+        req,
+      });
+      if (r.ok) assignedCount += 1;
+      else errors.push(r.message);
+    }
+
+    await logActivity({
+      req,
+      action: 'seat_bulk_assigned',
+      entityType: 'seat',
+      entityId: 'bulk',
+      entityLabel: `Bulk Seat Allotment (${assignedCount})`,
+      details: `Confirmed bulk allotment of ${assignedCount} student(s)${errors.length ? `; ${errors.length} skipped` : ''}`,
+    });
+
+    const liveState = await buildSeatsLivePayload();
+    res.json({
+      success: assignedCount > 0,
+      assignedCount,
+      errors,
+      message: `Allotted ${assignedCount} seat(s)${errors.length ? `. ${errors.length} skipped (${errors[0]})` : '.'}`,
+      liveState,
+    });
+  } catch (err) {
+    console.error('Bulk assign seats error:', err);
+    res.status(500).json({ success: false, message: 'Bulk seat assignment failed: ' + err.message });
   }
 };
 
@@ -1701,8 +1828,14 @@ const getBookings = async (req, res) => {
     const status = req.query.status || '';
     const date = req.query.date || '';
 
-    const query = {};
+    const dashStats = await getConsistentDashboardStats();
+    const seatFilter = (req.query.seat || '').trim();
+
+    const query = {
+      student: { $in: dashStats.existingStudentIds },
+    };
     if (status) query.status = status;
+    if (seatFilter) query.seatNumber = seatFilter;
     if (search) {
       query.$or = [
         { studentName: { $regex: search, $options: 'i' } },
@@ -1719,6 +1852,7 @@ const getBookings = async (req, res) => {
       query.bookingDate = { $gte: startOfDay, $lte: endOfDay };
     }
 
+    const baseStudentFilter = { student: { $in: dashStats.existingStudentIds } };
     const [bookings, total, totalActive, totalCompleted, totalCancelled] = await Promise.all([
       Booking.find(query)
         .sort({ createdAt: -1 })
@@ -1726,9 +1860,9 @@ const getBookings = async (req, res) => {
         .limit(limit)
         .populate('seat student'),
       Booking.countDocuments(query),
-      Booking.countDocuments({ status: 'active' }),
-      Booking.countDocuments({ status: 'completed' }),
-      Booking.countDocuments({ status: 'cancelled' }),
+      Booking.countDocuments({ ...baseStudentFilter, status: 'active' }),
+      Booking.countDocuments({ ...baseStudentFilter, status: 'completed' }),
+      Booking.countDocuments({ ...baseStudentFilter, status: 'cancelled' }),
     ]);
 
     const totalPages = Math.ceil(total / limit);
@@ -1744,6 +1878,7 @@ const getBookings = async (req, res) => {
       search,
       status,
       date,
+      seatFilter,
       stats: {
         totalActive,
         totalCompleted,
@@ -1766,18 +1901,15 @@ const cancelBooking = async (req, res) => {
     booking.status = 'cancelled';
     await booking.save();
 
-    // Free up seat
     if (booking.seat) {
-      await Seat.findByIdAndUpdate(booking.seat, {
-        status: 'available',
-        currentBooking: null,
-        currentStudent: null,
-      });
+      await normalizeSeatsAndSync();
     }
 
+    const liveState = await buildSeatsLivePayload();
     res.json({
       success: true,
-      message: `Booking ${booking.bookingId} cancelled and seat ${booking.seatNumber} is now available.`,
+      message: `Booking ${booking.bookingId} cancelled and seat ${booking.seatNumber || 'assignment'} released.`,
+      liveState,
     });
   } catch (err) {
     console.error('Cancel booking error:', err);
@@ -1785,17 +1917,30 @@ const cancelBooking = async (req, res) => {
   }
 };
 
-// ─── Seats API (JSON for Admin) ───────────────────────────────────────────────
+// ─── Seats API (JSON for Admin — Full Live Sync) ─────────────────────────────
 const getSeatsApi = async (req, res) => {
   try {
-    const seats = await Seat.find().sort({ seatNumber: 1 });
-    res.json({ success: true, seats });
+    const payload = await buildSeatsLivePayload();
+    res.json({ success: true, ...payload });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
   }
 };
 
-// ─── Plans, Reports, Activity Log, Settings ──────────────────────────────────
+const getReportsPage = async (req, res) => {
+  try {
+    const stats = await getConsistentDashboardStats();
+    res.render('admin/reports', {
+      title: 'Reports',
+      admin: req.admin,
+      stats,
+      libraryName: process.env.LIBRARY_NAME || 'SR Library',
+    });
+  } catch (err) {
+    res.status(500).render('error', { title: 'Error', message: 'Failed to load reports' });
+  }
+};
+
 const getPlansPage = async (req, res) => {
   try {
     const plans = await Plan.find({ isArchived: { $ne: true } }).sort({ durationDays: 1, price: 1 }).lean();
@@ -1811,15 +1956,145 @@ const getPlansPage = async (req, res) => {
   }
 };
 
-const getReportsPage = async (req, res) => {
+const updateShiftSlotsAdmin = async (req, res) => {
   try {
-    res.render('admin/reports', {
-      title: 'Reports',
-      admin: req.admin,
-      libraryName: process.env.LIBRARY_NAME || 'SR Library',
+    const body = req.body || {};
+    const validateSlot = (label, start, end) => {
+      const s = String(start || '').trim();
+      const e = String(end || '').trim();
+      if (!s && !e) return { start: '', end: '' };
+      if (!/^\d{2}:\d{2}$/.test(s) || !/^\d{2}:\d{2}$/.test(e)) {
+        throw new Error(`${label}: please provide both Start and End time in HH:MM format.`);
+      }
+      if (s >= e) {
+        throw new Error(`${label}: End time must be later than Start time.`);
+      }
+      return { start: s, end: e };
+    };
+
+    const nextShiftSlots = {
+      fourHour: validateSlot('4 Hour Slot', body.fourHourStart, body.fourHourEnd),
+      sixHour: validateSlot('6 Hour Slot', body.sixHourStart, body.sixHourEnd),
+      eightHour: validateSlot('8 Hour Slot', body.eightHourStart, body.eightHourEnd),
+    };
+
+    const settings = await LibrarySettings.getSettings();
+    settings.shiftSlots = nextShiftSlots;
+    settings.updatedBy = req.admin._id;
+    await settings.save();
+
+    await logActivity({
+      req,
+      action: 'settings_updated',
+      entityType: 'settings',
+      entityId: settings._id,
+      entityLabel: 'Shift Slots Timings',
+      details: `Updated Shift Slots: 4H=${nextShiftSlots.fourHour.start || 'unset'}-${nextShiftSlots.fourHour.end || ''}, 6H=${nextShiftSlots.sixHour.start || 'unset'}-${nextShiftSlots.sixHour.end || ''}, 8H=${nextShiftSlots.eightHour.start || 'unset'}-${nextShiftSlots.eightHour.end || ''}`,
+    });
+
+    res.json({
+      success: true,
+      shiftSlots: nextShiftSlots,
+      message: 'Shift slot timings saved. Non-overlapping shift sharing rules are now updated.',
     });
   } catch (err) {
-    res.status(500).render('error', { title: 'Error', message: 'Failed to load reports' });
+    res.status(400).json({ success: false, message: err.message || 'Failed to update shift slots.' });
+  }
+};
+
+const getInactivePendingAudit = async (req, res) => {
+  try {
+    const [inactivePendingStudents, inactiveOrOrphanPendingPayments] = await Promise.all([
+      Student.find({
+        isDeleted: { $ne: true },
+        isImported: true,
+        accountStatus: { $ne: 'active' },
+        paymentStatus: 'pending',
+      })
+        .select('studentId fullName accountStatus paymentStatus balanceDue isImported')
+        .sort({ studentId: 1 })
+        .lean(),
+      Payment.find({
+        status: { $in: ['pending', 'due'] },
+        isVoided: { $ne: true },
+      })
+        .populate('student', 'studentId fullName accountStatus isDeleted isImported')
+        .lean(),
+    ]);
+
+    const extraPendingPayments = inactiveOrOrphanPendingPayments.filter(
+      (p) => !p.student || p.student.isDeleted || p.student.accountStatus !== 'active'
+    );
+
+    res.json({
+      success: true,
+      inactivePendingStudentsCount: inactivePendingStudents.length,
+      extraPendingPaymentsCount: extraPendingPayments.length,
+      inactivePendingStudents,
+      extraPendingPayments,
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Failed to audit inactive pending records.' });
+  }
+};
+
+const voidInactivePendingAdmin = async (req, res) => {
+  try {
+    const reason = String(req.body?.reason || 'Voided auto-created pending status/record for inactive or orphan record').trim();
+    const [stuRes, allPendingPays] = await Promise.all([
+      Student.updateMany(
+        {
+          isDeleted: { $ne: true },
+          isImported: true,
+          accountStatus: { $ne: 'active' },
+          paymentStatus: 'pending',
+        },
+        { $set: { paymentStatus: 'none' } }
+      ),
+      Payment.find({ status: { $in: ['pending', 'due'] }, isVoided: { $ne: true } })
+        .populate('student', 'accountStatus isDeleted')
+        .lean(),
+    ]);
+
+    const toVoidIds = allPendingPays
+      .filter((p) => !p.student || p.student.isDeleted || p.student.accountStatus !== 'active')
+      .map((p) => p._id);
+
+    let voidedPaymentsCount = 0;
+    if (toVoidIds.length > 0) {
+      const pRes = await Payment.updateMany(
+        { _id: { $in: toVoidIds } },
+        {
+          $set: {
+            isVoided: true,
+            voidedAt: new Date(),
+            voidedBy: req.admin._id,
+            voidReason: reason,
+            notes: reason,
+          },
+        }
+      );
+      voidedPaymentsCount = pRes.modifiedCount || 0;
+    }
+
+    await logActivity({
+      req,
+      action: 'payments_voided_inactive',
+      entityType: 'payment',
+      entityId: 'batch-void',
+      entityLabel: 'Voided Inactive Pending Records',
+      details: `Cleared pending flag on ${stuRes.modifiedCount || 0} inactive imported student(s) and soft-voided ${voidedPaymentsCount} inactive/orphan pending payment(s).`,
+    });
+
+    res.json({
+      success: true,
+      clearedStudentsCount: stuRes.modifiedCount || 0,
+      voidedPaymentsCount,
+      message: `Voided ${voidedPaymentsCount} pending payment record(s) and cleared pending flag on ${stuRes.modifiedCount || 0} inactive student(s).`,
+    });
+  } catch (err) {
+    console.error('Void inactive pending error:', err);
+    res.status(500).json({ success: false, message: 'Failed to void inactive pending records.' });
   }
 };
 
@@ -2190,6 +2465,10 @@ module.exports = {
   retryEmail,
   getSeats,
   updateSeatStatus,
+  addSeatAdmin,
+  bulkAddSeatsAdmin,
+  suggestSeatsAdmin,
+  bulkAssignSeatsAdmin,
   getBookings,
   cancelBooking,
   getSeatsApi,
@@ -2198,6 +2477,9 @@ module.exports = {
   getActivityLogPage,
   getSettingsPage,
   updateEmailToggles,
+  updateShiftSlotsAdmin,
+  getInactivePendingAudit,
+  voidInactivePendingAdmin,
   updateAdminProfile,
   changeAdminPassword,
   createAdminUser,

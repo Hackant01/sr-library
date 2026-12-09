@@ -120,6 +120,75 @@
         </div>
       </div>
 
+      <!-- Card 1B: Shift Slots (Slot-Sharing Rules) -->
+      <div id="shift-slots-settings" class="card mb-24">
+        <div class="card-header">
+          <div class="card-title"><i class="fa-solid fa-clock" style="color:var(--primary);"></i> Shift Slots &amp; Seat Sharing Rules</div>
+          <span class="badge <%= (settings && settings.shiftSlots && ((settings.shiftSlots.fourHour && settings.shiftSlots.fourHour.start && settings.shiftSlots.fourHour.end) || (settings.shiftSlots.sixHour && settings.shiftSlots.sixHour.start && settings.shiftSlots.sixHour.end) || (settings.shiftSlots.eightHour && settings.shiftSlots.eightHour.start && settings.shiftSlots.eightHour.end))) ? 'badge-success' : 'badge-gray' %>" id="shiftSlotsStatusBadge">
+            <%= (settings && settings.shiftSlots && ((settings.shiftSlots.fourHour && settings.shiftSlots.fourHour.start && settings.shiftSlots.fourHour.end) || (settings.shiftSlots.sixHour && settings.shiftSlots.sixHour.start && settings.shiftSlots.sixHour.end) || (settings.shiftSlots.eightHour && settings.shiftSlots.eightHour.start && settings.shiftSlots.eightHour.end))) ? 'Sharing Enabled' : '1 Student Per Seat' %>
+          </span>
+        </div>
+        <div class="card-body">
+          <p style="font-size:13px;color:var(--text-muted);margin-top:0;margin-bottom:14px;">
+            Define optional start &amp; end timings for 4 Hour, 6 Hour, and 8 Hour shifts. When timings are configured, multiple students with <strong>non-overlapping shifts</strong> can share one desk. Full Day Reserved students always occupy the entire desk exclusively. If left blank, each seat allows one student at a time.
+          </p>
+          <form id="shiftSlotsForm">
+            <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(230px, 1fr));gap:14px;margin-bottom:14px;">
+              <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:12px 14px;">
+                <div style="font-weight:700;font-size:13.5px;margin-bottom:8px;color:#1e293b;">4 Hour Slot</div>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+                  <div>
+                    <label style="font-size:11px;font-weight:600;color:#64748b;display:block;margin-bottom:3px;">Start</label>
+                    <input type="time" id="fourHourStart" class="form-control" value="<%= settings?.shiftSlots?.fourHour?.start || '' %>" />
+                  </div>
+                  <div>
+                    <label style="font-size:11px;font-weight:600;color:#64748b;display:block;margin-bottom:3px;">End</label>
+                    <input type="time" id="fourHourEnd" class="form-control" value="<%= settings?.shiftSlots?.fourHour?.end || '' %>" />
+                  </div>
+                </div>
+              </div>
+
+              <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:12px 14px;">
+                <div style="font-weight:700;font-size:13.5px;margin-bottom:8px;color:#1e293b;">6 Hour Slot</div>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+                  <div>
+                    <label style="font-size:11px;font-weight:600;color:#64748b;display:block;margin-bottom:3px;">Start</label>
+                    <input type="time" id="sixHourStart" class="form-control" value="<%= settings?.shiftSlots?.sixHour?.start || '' %>" />
+                  </div>
+                  <div>
+                    <label style="font-size:11px;font-weight:600;color:#64748b;display:block;margin-bottom:3px;">End</label>
+                    <input type="time" id="sixHourEnd" class="form-control" value="<%= settings?.shiftSlots?.sixHour?.end || '' %>" />
+                  </div>
+                </div>
+              </div>
+
+              <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:12px 14px;">
+                <div style="font-weight:700;font-size:13.5px;margin-bottom:8px;color:#1e293b;">8 Hour Slot</div>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+                  <div>
+                    <label style="font-size:11px;font-weight:600;color:#64748b;display:block;margin-bottom:3px;">Start</label>
+                    <input type="time" id="eightHourStart" class="form-control" value="<%= settings?.shiftSlots?.eightHour?.start || '' %>" />
+                  </div>
+                  <div>
+                    <label style="font-size:11px;font-weight:600;color:#64748b;display:block;margin-bottom:3px;">End</label>
+                    <input type="time" id="eightHourEnd" class="form-control" value="<%= settings?.shiftSlots?.eightHour?.end || '' %>" />
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div style="display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap;">
+              <button type="button" id="clearShiftSlotsBtn" class="btn btn-ghost btn-sm">
+                <i class="fa-solid fa-eraser"></i> Clear All Timings
+              </button>
+              <button type="submit" id="saveShiftSlotsBtn" class="btn btn-primary btn-sm">
+                <i class="fa-solid fa-floppy-disk"></i> Save Shift Slots
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+
       <!-- Card 2: Admin Account (Edit Profile + Change Password) -->
       <div id="admin-account" class="settings-grid-2 mb-24">
         <!-- Edit Profile -->
@@ -721,6 +790,56 @@ document.addEventListener('DOMContentLoaded', () => {
       const data = await res.json();
       showToast((data.success ? '✅ ' : '❌ ') + data.message, data.success ? 'success' : 'danger');
       if (data.success) setTimeout(() => location.reload(), 700);
+    } catch (err) {
+      showToast('❌ Error: ' + err.message, 'danger');
+    } finally {
+      btn.disabled = false;
+      btn.innerHTML = orig;
+    }
+  });
+
+  // Shift Slots clear + save
+  document.getElementById('clearShiftSlotsBtn')?.addEventListener('click', () => {
+    ['fourHourStart', 'fourHourEnd', 'sixHourStart', 'sixHourEnd', 'eightHourStart', 'eightHourEnd'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.value = '';
+    });
+  });
+
+  document.getElementById('shiftSlotsForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = document.getElementById('saveShiftSlotsBtn');
+    const orig = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Saving...';
+    try {
+      const payload = {
+        fourHourStart: document.getElementById('fourHourStart').value,
+        fourHourEnd: document.getElementById('fourHourEnd').value,
+        sixHourStart: document.getElementById('sixHourStart').value,
+        sixHourEnd: document.getElementById('sixHourEnd').value,
+        eightHourStart: document.getElementById('eightHourStart').value,
+        eightHourEnd: document.getElementById('eightHourEnd').value,
+      };
+      const res = await fetch('/admin/settings/shift-slots', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      showToast((data.success ? '✅ ' : '❌ ') + (data.message || 'Saved'), data.success ? 'success' : 'danger');
+      if (data.success) {
+        const badge = document.getElementById('shiftSlotsStatusBadge');
+        const hasAny = Boolean(
+          (payload.fourHourStart && payload.fourHourEnd) ||
+          (payload.sixHourStart && payload.sixHourEnd) ||
+          (payload.eightHourStart && payload.eightHourEnd)
+        );
+        if (badge) {
+          badge.className = 'badge ' + (hasAny ? 'badge-success' : 'badge-gray');
+          badge.textContent = hasAny ? 'Sharing Enabled' : '1 Student Per Seat';
+        }
+      }
     } catch (err) {
       showToast('❌ Error: ' + err.message, 'danger');
     } finally {

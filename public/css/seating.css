@@ -441,3 +441,29 @@
   border-color: #cbd5e1;
   border-style: dashed;
 }
+
+/* ─── State: DISABLED (Temporarily removed from service) ─────────────────── */
+.seat-unit.disabled {
+  border-color: #cbd5e1;
+  background: #e2e8f0;
+  color: #475569;
+  border-style: dotted;
+  opacity: 0.72;
+}
+
+.admin-seats-page .seat-unit.disabled {
+  cursor: pointer !important;
+  opacity: 0.9 !important;
+}
+
+.legend-color-box.disabled {
+  background: #e2e8f0;
+  border-color: #94a3b8;
+  border-style: dotted;
+}
+
+.seat-extra-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
